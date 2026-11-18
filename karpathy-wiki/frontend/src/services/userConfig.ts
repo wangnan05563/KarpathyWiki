@@ -165,8 +165,11 @@ export async function saveAiUserConfigForPreset(
 export function embeddingConfigFromAi(
   cfg: AiUserConfig | null | undefined,
 ): { baseUrl: string; apiKey: string; model: string } | null {
-  if (!cfg?.embeddingModel?.trim() || !cfg.apiKey || !cfg.baseUrl) return null;
-  return { baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.embeddingModel.trim() };
+  // 服务端只回显脱敏 key（**** 开头）：它只能证明「已配置」，不能用于外呼。
+  // 旧判定只看非空，重建/搜索会把伪 key 当 Bearer 发给厂商，导致整库页面被误记为补算失败。
+  const apiKey = cfg?.apiKey?.trim() ?? '';
+  if (!cfg?.embeddingModel?.trim() || !apiKey || apiKey.startsWith('****') || !cfg.baseUrl?.trim()) return null;
+  return { baseUrl: cfg.baseUrl, apiKey, model: cfg.embeddingModel.trim() };
 }
 
 // FR-20 语义搜索：读取当前用户当前预设的 embedding 配置（BYOK，随搜索请求下发）。

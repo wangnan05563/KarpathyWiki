@@ -35,6 +35,7 @@ import {
   saveSearchUserConfig,
   loadToolsUserConfig,
   saveToolsUserConfig,
+  embeddingConfigFromAi,
   DEFAULT_AI_USER_CONFIG,
   type AiUserConfig,
 } from '../services/userConfig';
@@ -573,10 +574,10 @@ async function handleRebuildIndex() {
   if (!canRebuildIndex.value) return;
   rebuildingIndex.value = true;
   try {
-    // embedding 配置随重建请求携带（BYOK）：复用当前表单的 baseUrl/apiKey + embeddingModel
-    const embedding = aiForm.value.embeddingModel?.trim() && aiForm.value.apiKey && aiForm.value.baseUrl
-      ? { baseUrl: aiForm.value.baseUrl, apiKey: aiForm.value.apiKey, model: aiForm.value.embeddingModel.trim() }
-      : undefined;
+    // embedding 配置随重建请求携带（BYOK）：复用当前表单的 baseUrl/apiKey + embeddingModel。
+    // 统一走 embeddingConfigFromAi：服务端回显的 **** 脱敏 key 不是可用凭据，必须按「未配置」处理，
+    // 否则重建会把伪 key 发往厂商，整库页面全部计成「补算失败」，用户看到 0/N 却找不到原因。
+    const embedding = embeddingConfigFromAi(aiForm.value) ?? undefined;
     // T04531：必须走 apiFetch（注入 Bearer）。后端 POST /api/search/rebuild 挂 guards.requireAdmin，
     // 裸 fetch 不带凭据 → 服务端把已登录用户当游客 → 401「未登录或会话已过期」，
     // 文案经 apiErrorMessage 透出后即「索引重建失败：未登录或会话已过期」——用户视角是"会话失效"，
@@ -598,7 +599,26 @@ async function handleRebuildIndex() {
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${data.error ?? ''}`);
     // 重建响应只有索引侧计数（无分母），统一回读状态端点：展示口径与首屏同一条契约，不在此处拼第二份形状
     await refreshIndexStatus();
-    ElMessage.success(`索引重建完成：向量覆盖 ${indexStatus.value.coveredPages}/${indexStatus.value.totalPages} 页，待补 ${indexStatus.value.pendingPages} 页`);
+    const st = indexStatus.value;
+    const coverage = `向量覆盖 ${st.coveredPages}/${st.totalPages} 页，待补 ${st.pendingPages} 页`;
+    const embeddingModel = aiForm.value.embeddingModel?.trim() ?? '';
+    const rawKey = aiForm.value.apiKey?.trim() ?? '';
+    // 0/N 不等于重建失败：没配向量模型/真实 key 时，关键词索引仍然建好了，语义路是设计性关闭。
+    // 但旧文案一律用 success，用户无法分辨「正常降级」与「向量补算全挂」。
+    const embeddingIssue = !embeddingModel
+      ? '未配置 Embedding 模型'
+      : !rawKey || rawKey.startsWith('****')
+        ? '未配置可用的 Embedding API Key（服务端脱敏值不能用于外呼）'
+        : !aiForm.value.baseUrl?.trim()
+          ? '未配置 Base URL'
+          : '';
+    if (st.failedPages > 0) {
+      ElMessage.warning(`索引重建完成，但有 ${st.failedPages} 页向量补算失败：${coverage}`);
+    } else if (embeddingIssue && (st.coveredPages < st.totalPages || st.pendingPages > 0)) {
+      ElMessage.warning(`关键词索引已重建：${coverage}；${embeddingIssue}，当前仅关键词检索`);
+    } else {
+      ElMessage.success(`索引重建完成：${coverage}`);
+    }
   } catch (err) {
     ElMessage.error(apiErrorMessage('索引重建失败', err));
   } finally {
@@ -3861,12 +3881,13 @@ async function importConfig() {
             <!-- 预设快捷选择 -->
             <div class="preset-bar">
               <span class="section-desc">// LLM 预设</span>
-              <div class="preset-tags">
+              <div class="preset-tags" data-testid="ai-preset-tags">
                 <span
                   v-for="preset in aiPresets"
                   :key="preset.key"
                   class="preset-tag"
                   :class="{ active: selectedPresetKey === preset.key }"
+                  :title="preset.description || preset.model"
                   @click="applyPreset(preset)"
                 >
                   {{ preset.label }}
@@ -4314,12 +4335,13 @@ async function importConfig() {
               <h3 class="block-title"><span class="block-bracket">[</span> 共享模型配置 <span class="block-bracket">]</span></h3>
               <div class="form-row">
                 <label class="form-label">LLM 预设</label>
-                <div class="preset-tags">
+                <div class="preset-tags" data-testid="shared-preset-tags">
                   <span
                     v-for="preset in aiPresets"
                     :key="preset.key"
                     class="preset-tag"
                     :class="{ active: activeSharedPresetKey === preset.key }"
+                    :title="preset.description || preset.model"
                     @click="applySharedPreset(preset)"
                   >{{ preset.label }}</span>
                 </div>

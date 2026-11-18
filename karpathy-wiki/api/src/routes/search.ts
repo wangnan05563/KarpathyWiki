@@ -5,7 +5,7 @@ import type { IsolationGuards } from '../middleware/auth.js';
 import { searchPages } from '../search-util.js';
 import { createWebSearchTool } from '../tools/web-search.js';
 // FR-20 语义搜索：混合检索（FTS5 关键词 + BYOK 向量语义双路 RRF）与索引管理
-import { hybridSearch, rebuildIndex, listVaultPages, indexPage, getIndexCoverage, type IndexCoverage } from '../search/hybrid-search.js';
+import { hybridSearch, rebuildIndex, listVaultPages, indexPage, getIndexCoverage, isUsableEmbeddingConfig, type IndexCoverage } from '../search/hybrid-search.js';
 import { getIndexDb, getIndexStatus } from '../search/sqlite-index.js';
 // O1：/api/search 优先走 FTS5 索引（自动增量同步），不可用时回退 searchPages
 import { ensureIndexSynced, getIndexSyncInfo, searchPagesIndexed } from '../search/indexed-search.js';
@@ -92,7 +92,7 @@ export function registerSearchRoute(app: FastifyInstance, vault: VaultService, d
       const result = await hybridSearch(dataDir, vault, {
         query: body.query,
         limit: body.limit ?? 10,
-        embedding: body.embedding?.apiKey ? body.embedding : undefined,
+        embedding: isUsableEmbeddingConfig(body.embedding) ? body.embedding : undefined,
       });
       reply.send({ ...result, total: result.hits.length });
     } catch (err: unknown) {
@@ -110,7 +110,11 @@ export function registerSearchRoute(app: FastifyInstance, vault: VaultService, d
     const body = request.body as { embedding?: { baseUrl: string; apiKey: string; model: string } } | null;
     try {
       // 重建前先全量切分（关键词路立即可用），embedding 按 key 可用性补算
-      const status = await rebuildIndex(dataDir, vault, body?.embedding?.apiKey ? body.embedding : undefined);
+      const status = await rebuildIndex(
+        dataDir,
+        vault,
+        isUsableEmbeddingConfig(body?.embedding) ? body.embedding : undefined,
+      );
       reply.send({ status });
     } catch (err: unknown) {
       return void reply.code(500).send({

@@ -7,6 +7,8 @@
 // 本改动把展示口径换成「向量覆盖 N/M 页」+ 三类来源明细，并让向量模型名参与判定（旧向量待补）。
 // 挂载真实 Config.vue：源码断言证明不了「状态端点字段 → ref → 模板文本」这条链真的接上。
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
@@ -28,6 +30,11 @@ vi.mock('element-plus', async (importOriginal) => {
 });
 
 const AI_TAB_LABEL = findTabMeta('ai')?.label ?? '';
+const SHARED_AI_TAB_LABEL = findTabMeta('sharedAi')?.label ?? '';
+// T06054：直接吃真实 api/llm-presets.json，避免测试自造一份与线上清单漂移的假预设
+const LLM_PRESETS = JSON.parse(
+  readFileSync(path.resolve(process.cwd(), '../api/llm-presets.json'), 'utf8'),
+) as Array<{ key: string; label: string; description?: string; model: string }>;
 
 const CONFIG_FIXTURE = {
   vaultPath: '/tmp/vault',
@@ -77,17 +84,24 @@ let statusUrls: string[] = [];
 let statusFixture: Record<string, unknown> = { ...STATUS_FIXTURE };
 // 重建端点的应答形状（默认成功）：T04531 的 F/G/H/I/J 各按需要改造
 let rebuildResponse: { body: unknown; status: number; badJson?: boolean } = { body: { status: {} }, status: 200 };
+// T06053：/api/ai/config 的脱敏 key 可按用例替换，证明「服务端回显的 **** 不是可用凭据」
+let aiConfigFixture: Record<string, unknown> = { provider: 'glm', baseUrl: '', model: '', apiKeyMasked: '', apiKeySet: false };
+// T06054：默认空清单，只有预设展示用例注入真实清单，避免改变其余用例的表单初值
+let presetsFixture: Array<{ key: string; label: string; description?: string; model: string }> = [];
 // T04531：重建请求的 Authorization 头实测留痕。
 // 为什么记原始 init.headers 而不是只记 URL：本文件的静态对照测试（auth-guarded-endpoint-fetch）
 // 只能证明 Config.vue 源码写了 apiFetch，证明不了「运行时真的把 Bearer 带上了」——
 // 而用户报的正是运行时 401。故这里抓真实出站的请求头，把最后一环变成行为断言。
-let rebuildRequests: { method: string; authorization: string | null; contentType: string | null }[] = [];
+// T06053：同时记 body，锁住「脱敏 key 不得随重建请求下发」。
+let rebuildRequests: { method: string; authorization: string | null; contentType: string | null; body: string }[] = [];
 
 function installFetchStub(): void {
   statusUrls = [];
   rebuildRequests = [];
   statusFixture = { ...STATUS_FIXTURE };
   rebuildResponse = { body: { status: {} }, status: 200 };
+  aiConfigFixture = { provider: 'glm', baseUrl: '', model: '', apiKeyMasked: '', apiKeySet: false };
+  presetsFixture = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -104,6 +118,7 @@ function installFetchStub(): void {
           method,
           authorization: headers.get('authorization'),
           contentType: headers.get('content-type'),
+          body: String(init?.body ?? ''),
         });
         return httpJson(rebuildResponse.body, rebuildResponse.status, rebuildResponse.badJson);
       }
@@ -114,8 +129,8 @@ function installFetchStub(): void {
       if (url.endsWith('/api/schema/history')) return json({ commits: [], gitEnabled: false });
       if (url.endsWith('/api/prompts')) return json({ prompts: [] });
       if (url.endsWith('/api/qq-ingest/config')) return json({ qq: {} });
-      if (url.endsWith('/api/ai/presets')) return json({ presets: [] });
-      if (url.endsWith('/api/ai/config')) return json({ provider: 'glm', baseUrl: '', model: '', apiKeyMasked: '', apiKeySet: false });
+      if (url.endsWith('/api/ai/presets')) return json({ presets: presetsFixture });
+      if (url.endsWith('/api/ai/config')) return json(aiConfigFixture);
       if (url.endsWith('/api/media/shared')) return json({ image: {}, video: {} });
       if (url.endsWith('/api/media/presets')) return json({ imagePresets: [], videoPresets: [] });
       return json({});
@@ -320,5 +335,66 @@ describe('T04073 配置中心向量覆盖展示', () => {
     await btn.trigger('click');
     await flushPromises();
     expect(rebuildRequests.length).toBe(1);
+  }, MOUNT_BUDGET_MS);
+
+  // ── T06053：0/N 到底是「正常降级」还是「补算全挂」，必须能从提示里读出来 ──
+  it('M · 未配置 Embedding 模型：0/N 是设计性降级，提示关键词已重建而不是笼统报成功', async () => {
+    wrapper = await mountConfigOnAiTab();
+    statusFixture = { ...STATUS_FIXTURE, coveredPages: 0, pendingPages: 4, failedPages: 0, unindexedPages: 0 };
+    await wrapper.find('[data-testid="rebuild-index-btn"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+    const warning = vi.mocked(ElMessage.warning).mock.calls.at(-1)?.[0] ?? '';
+    expect(String(warning)).toContain('关键词索引已重建');
+    expect(String(warning)).toContain('未配置 Embedding 模型');
+    expect(String(warning)).toContain('仅关键词检索');
+    expect(vi.mocked(ElMessage.success)).not.toHaveBeenCalled();
+  }, MOUNT_BUDGET_MS);
+
+  it('N · 服务端脱敏 key（****）不得作为 embedding 凭据随重建请求下发', async () => {
+    // 复现「本地没有 BYOK、表单从 GET /api/ai/config 回填 apiKeyMasked」的真实路径：
+    // 旧逻辑只看 apiKey 非空，会把 **** 当 Bearer 发出去，整库页面因此全部补算失败。
+    aiConfigFixture = {
+      provider: 'glm',
+      baseUrl: 'https://example.invalid/v1',
+      model: 'glm-4',
+      apiKeyMasked: '****abcd',
+      apiKeySet: true,
+    };
+    wrapper = await mountConfigOnAiTab();
+    await wrapper.find('#ai-embedding-model').setValue('bge-m3');
+    await flushPromises();
+    statusFixture = { ...STATUS_FIXTURE, coveredPages: 0, pendingPages: 4, failedPages: 0, unindexedPages: 0 };
+    await wrapper.find('[data-testid="rebuild-index-btn"]').trigger('click');
+    await flushPromises();
+    expect(rebuildRequests.length).toBe(1);
+    const payload = JSON.parse(rebuildRequests[0].body || '{}') as { embedding?: unknown };
+    expect(payload.embedding).toBeUndefined();
+    const warning = vi.mocked(ElMessage.warning).mock.calls.at(-1)?.[0] ?? '';
+    expect(String(warning)).toContain('脱敏');
+  }, MOUNT_BUDGET_MS);
+
+  // ── T06054：预设清单是运行时配置，AI 服务与共享 AI 两处入口必须同源同量 ──
+  it('O · 真实 llm-presets.json 在「AI 服务」与「共享 AI」两处完整渲染，且带说明', async () => {
+    presetsFixture = LLM_PRESETS;
+    wrapper = await mountConfigOnAiTab('admin');
+    const aiTags = wrapper.find('[data-testid="ai-preset-tags"]').findAll('.preset-tag');
+    expect(aiTags.length).toBe(LLM_PRESETS.length);
+    const silicon = aiTags.find((node) => node.text().includes('硅基流动'));
+    expect(silicon, '新增预设「硅基流动」必须出现在 AI 服务页').toBeTruthy();
+    expect(silicon!.attributes('title') ?? '').toContain('聚合平台');
+
+    const sharedNav = wrapper.findAll('.nav-item').find((node) => node.text().includes(SHARED_AI_TAB_LABEL));
+    expect(sharedNav, `配置中心导航里必须有「${SHARED_AI_TAB_LABEL}」`).toBeTruthy();
+    await sharedNav!.trigger('click');
+    await waitForProgress(
+      '共享 AI 面板进入 DOM',
+      () => wrapper!.find('#shared-ai-provider').exists(),
+      { ...NO_TIMER_CHAIN },
+    );
+    const sharedTags = wrapper.find('[data-testid="shared-preset-tags"]').findAll('.preset-tag');
+    expect(sharedTags.length).toBe(LLM_PRESETS.length);
+    expect(sharedTags.some((node) => node.text().includes('硅基流动'))).toBe(true);
+    expect(sharedTags.some((node) => node.text().includes('xAI Grok'))).toBe(true);
   }, MOUNT_BUDGET_MS);
 });

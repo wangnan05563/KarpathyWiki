@@ -2,6 +2,7 @@
   {
     "key": "openai",
     "label": "OpenAI",
+    "description": "OpenAI 官方接口，通用问答与多模态",
     "provider": "openai",
     "baseUrl": "https://api.openai.com/v1",
     "model": "gpt-4o-mini",
@@ -12,6 +13,7 @@
   {
     "key": "deepseek",
     "label": "DeepSeek",
+    "description": "DeepSeek 官方接口，推理与代码场景性价比高",
     "provider": "deepseek",
     "baseUrl": "https://api.deepseek.com",
     "model": "deepseek-v4-flash",
@@ -22,6 +24,7 @@
   {
     "key": "glm",
     "label": "智谱 GLM",
+    "description": "智谱清言，国内直连，中文问答",
     "provider": "glm",
     "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
     "model": "glm-4-flash",
@@ -32,6 +35,7 @@
   {
     "key": "qwen",
     "label": "通义千问",
+    "description": "阿里云百炼，国内直连，多模态可选",
     "provider": "qwen",
     "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "model": "qwen-plus",
@@ -42,6 +46,7 @@
   {
     "key": "moonshot",
     "label": "Moonshot",
+    "description": "Kimi 长文本阅读与写作",
     "provider": "moonshot",
     "baseUrl": "https://api.moonshot.cn/v1",
     "model": "moonshot-v1-8k",
@@ -52,6 +57,7 @@
   {
     "key": "doubao",
     "label": "豆包",
+    "description": "火山方舟豆包，国内低延迟",
     "provider": "doubao",
     "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
     "model": "doubao-pro-32k",
@@ -62,6 +68,7 @@
   {
     "key": "ollama",
     "label": "Ollama 本地",
+    "description": "本地模型服务，离线可用，无需云端 Key",
     "provider": "ollama",
     "baseUrl": "http://localhost:11434/v1",
     "model": "qwen2.5:7b",
@@ -72,11 +79,89 @@
   {
     "key": "agnes",
     "label": "Agnes AI",
+    "description": "Agnes AI 聚合网关（项目内置默认）",
     "provider": "agnes",
     "baseUrl": "https://apihub.agnes-ai.com/v1",
     "model": "agnes-2.5-flash",
     "apiKeyRef": "AGNES_API_KEY",
     "apiKeyUrl": "https://agnes-ai.com",
     "vision": true
+  },
+  {
+    "key": "siliconflow",
+    "label": "硅基流动",
+    "description": "SiliconFlow 聚合平台，国内直连，多模型可选",
+    "provider": "siliconflow",
+    "baseUrl": "https://api.siliconflow.cn/v1",
+    "model": "Pro/zai-org/GLM-4.7",
+    "apiKeyRef": "SILICONFLOW_API_KEY",
+    "apiKeyUrl": "https://cloud.siliconflow.cn/account/ak",
+    "vision": false
+  },
+  {
+    "key": "openrouter",
+    "label": "OpenRouter",
+    "description": "聚合平台，一个 Key 访问多家模型",
+    "provider": "openrouter",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "model": "openai/gpt-4o-mini",
+    "apiKeyRef": "OPENROUTER_API_KEY",
+    "apiKeyUrl": "https://openrouter.ai/keys",
+    "vision": true
+  },
+  {
+    "key": "gemini",
+    "label": "Google Gemini",
+    "description": "Google Gemini，OpenAI 兼容接口，多模态",
+    "provider": "gemini",
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "model": "gemini-3.6-flash",
+    "apiKeyRef": "GEMINI_API_KEY",
+    "apiKeyUrl": "https://aistudio.google.com/apikey",
+    "vision": true
+  },
+  {
+    "key": "minimax",
+    "label": "MiniMax",
+    "description": "MiniMax，长上下文与 Agent 场景",
+    "provider": "minimax",
+    "baseUrl": "https://api.minimax.cn/v1",
+    "model": "MiniMax-M3",
+    "apiKeyRef": "MINIMAX_API_KEY",
+    "apiKeyUrl": "https://platform.minimaxi.com/user-center/basic-information/interface-key",
+    "vision": false
+  },
+  {
+    "key": "hunyuan",
+    "label": "腾讯混元",
+    "description": "腾讯混元，国内直连",
+    "provider": "hunyuan",
+    "baseUrl": "https://api.hunyuan.cloud.tencent.com/v1",
+    "model": "hunyuan-turbos-latest",
+    "apiKeyRef": "HUNYUAN_API_KEY",
+    "apiKeyUrl": "https://console.cloud.tencent.com/hunyuan/api-key",
+    "vision": false
+  },
+  {
+    "key": "xfyun",
+    "label": "讯飞星火",
+    "description": "讯飞星火，国内直连",
+    "provider": "xfyun",
+    "baseUrl": "https://spark-api-open.xf-yun.com/agent/v1",
+    "model": "spark-x",
+    "apiKeyRef": "XFYUN_API_KEY",
+    "apiKeyUrl": "https://console.xfyun.cn/",
+    "vision": false
+  },
+  {
+    "key": "xai",
+    "label": "xAI Grok",
+    "description": "xAI Grok，OpenAI 兼容接口，海外直连",
+    "provider": "xai",
+    "baseUrl": "https://api.x.ai/v1",
+    "model": "grok-3",
+    "apiKeyRef": "XAI_API_KEY",
+    "apiKeyUrl": "https://console.x.ai/",
+    "vision": false
   }
 ]

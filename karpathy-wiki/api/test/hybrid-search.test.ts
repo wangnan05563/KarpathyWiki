@@ -16,7 +16,7 @@ import {
   removePageIndex,
   closeIndexDb,
 } from '../src/search/sqlite-index.js';
-import { chunkPage } from '../src/search/hybrid-search.js';
+import { chunkPage, isUsableEmbeddingConfig } from '../src/search/hybrid-search.js';
 
 let dataDir: string;
 const createdDirs: string[] = [];
@@ -100,6 +100,25 @@ describe('sqlite-index（FR-20 索引层）', () => {
     replacePageChunks(dataDir, 'concepts/idem.md', chunks);
     replacePageChunks(dataDir, 'concepts/idem.md', chunks);
     expect(getIndexStatus(dataDir).totalChunks).toBe(1);
+  });
+});
+
+describe('isUsableEmbeddingConfig（T06053 脱敏 key 判定）', () => {
+  const base = { baseUrl: 'https://example.invalid/v1', model: 'bge-m3' };
+
+  it('完整真实配置可用', () => {
+    expect(isUsableEmbeddingConfig({ ...base, apiKey: 'sk-real' })).toBe(true);
+  });
+
+  it('**** 脱敏 key 一律不可用（服务端回显值不是凭据）', () => {
+    expect(isUsableEmbeddingConfig({ ...base, apiKey: '****abcd' })).toBe(false);
+  });
+
+  it('空 key / 空 baseUrl / 空 model 均不可用', () => {
+    expect(isUsableEmbeddingConfig(undefined)).toBe(false);
+    expect(isUsableEmbeddingConfig({ ...base, apiKey: '   ' })).toBe(false);
+    expect(isUsableEmbeddingConfig({ ...base, apiKey: 'sk-real', baseUrl: '' })).toBe(false);
+    expect(isUsableEmbeddingConfig({ ...base, apiKey: 'sk-real', model: ' ' })).toBe(false);
   });
 });
 

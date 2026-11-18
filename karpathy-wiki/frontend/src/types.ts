@@ -875,6 +875,8 @@ export interface AiConfig {
 export interface LlmPreset {
   key: string;
   label: string;
+  /** 一句话说明适用场景；旧预设可缺省，前端仅在悬浮提示中展示 */
+  description?: string;
   provider: string;
   baseUrl: string;
   model: string;

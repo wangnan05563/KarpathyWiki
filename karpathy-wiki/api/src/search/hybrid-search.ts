@@ -32,6 +32,14 @@ export interface EmbeddingConfig {
   model: string;
 }
 
+/** Embedding 配置是否真的可用于外呼。
+ *  服务端只回显脱敏 key（**** 开头），它只能证明「已配置」，不能拿去做 Bearer；
+ *  旧逻辑只看 apiKey 非空，导致脱敏串被当成真 key 发往厂商，整库页面全部计入「补算失败」。 */
+export function isUsableEmbeddingConfig(embedding?: EmbeddingConfig | null): embedding is EmbeddingConfig {
+  const key = embedding?.apiKey?.trim() ?? '';
+  return Boolean(key && !key.startsWith('****') && embedding?.baseUrl?.trim() && embedding?.model?.trim());
+}
+
 export interface HybridSearchOptions {
   query: string;
   limit?: number;
@@ -118,7 +126,7 @@ export async function indexPage(dataDir: string, vault: VaultService, relPath: s
     return;
   }
   replacePageChunks(dataDir, relPath, chunkPage(content));
-  if (!embedding?.apiKey) return; // 无 key：关键词路已就绪，向量留待补
+  if (!isUsableEmbeddingConfig(embedding)) return; // 无真实 key：关键词路已就绪，向量留待补
   await indexPageVectors(dataDir, vault, relPath, embedding);
 }
 

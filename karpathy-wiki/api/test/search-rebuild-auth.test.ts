@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -189,6 +189,7 @@ describe('POST /api/search/rebuild 端到端可做（T04531 验收条款）', ()
     resetAuditLog();
     closeIndexDb();
     await fs.rm(tempRoot, { recursive: true, force: true });
+    vi.restoreAllMocks();
   });
 
   // 无 embedding key 的重建（BYOK 未配置，与本锁的零配额约束一致）：
@@ -216,5 +217,33 @@ describe('POST /api/search/rebuild 端到端可做（T04531 验收条款）', ()
     const hits = hit.json().hits as Array<{ path?: string; title?: string }>;
     expect(JSON.stringify(hits)).toContain('a.md');
     expect(JSON.stringify(hits)).not.toContain('b.md');
+  });
+
+  // T06053：服务端只回显 **** 脱敏 key，它不是可用凭据。旧实现只判 apiKey 非空，
+  // 会把伪 key 发往厂商，调用失败后整库页面被记为「补算失败」（attempts>0），
+  // 用户看到 0/N 却不知道是没配 key。这里锁住「脱敏 key 在路由层就被忽略」：
+  // 零外呼、零失败计数，页面停在 pending（正常待补）。
+  it('脱敏 embedding key 在重建路由被忽略：不外呼、不把整库计成补算失败', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const session = createSession({ userId: 'u-admin', username: 'root', role: 'admin', secret: SECRET });
+    const res = await app!.inject({
+      method: 'POST',
+      url: '/api/search/rebuild',
+      headers: { authorization: `Bearer ${session.token}` },
+      payload: {
+        embedding: { baseUrl: 'https://example.invalid/v1', apiKey: '****abcd', model: 'bge-m3' },
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const status = res.json().status as { indexedPages: number; pendingPages: number; totalChunks: number };
+    expect(status.indexedPages).toBe(0);
+    expect(status.pendingPages).toBe(3);
+    // 路由未把伪 key 传入 indexPage，因此没有 markIndexFailed（failedPages 由独立状态端点计算，
+    // 这里用同一库的覆盖统计反证 attempts 仍为 0）。
+    const coverage = await app!.inject({ method: 'GET', url: '/api/search/status' });
+    expect(coverage.statusCode).toBe(200);
+    expect((coverage.json() as { failedPages: number }).failedPages).toBe(0);
+    fetchSpy.mockRestore();
   });
 });
