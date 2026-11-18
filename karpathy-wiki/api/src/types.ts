@@ -1037,6 +1037,8 @@ export interface LlmPreset {
   model: string;
   apiKeyRef: string;
   apiKeyUrl: string;
+  // T06054：预设说明文案，前端 Config 页以 title 展示；与前端 types.ts 镜像对齐。
+  description?: string;
   vision?: boolean;
 }
 
