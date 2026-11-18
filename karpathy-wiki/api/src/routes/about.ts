@@ -110,9 +110,11 @@ interface CheckUpdateData {
   error_detail?: string;
 }
 
-// 远端失败的四类：配置（地址/仓库形态非法）、网络（DNS/连接/超时）、
-// HTTP（远端明确返回非 2xx）、响应（拿到响应但解析/结构不对）。
-type UpdateErrorKind = 'config' | 'network' | 'http' | 'response';
+// 远端失败的五类：配置（地址/仓库形态非法）、网络（DNS/连接/超时）、
+// HTTP（远端明确返回非 2xx）、限流（GitHub 403/429 配额耗尽）、响应（拿到响应但解析/结构不对）。
+// T06055：GitHub 未认证配额只有 60 次/小时/出口 IP，403/429 属于「限流」而非普通 HTTP 故障，
+// 单独成类，前端才能提示「稍后重试或配置 Token」而不是笼统的「更新源返回异常」。
+type UpdateErrorKind = 'config' | 'network' | 'http' | 'rate_limit' | 'response';
 
 class UpdateSourceError extends Error {
   constructor(
@@ -244,6 +246,17 @@ async function fetchRemoteManifest(cfg: UpdateConfig): Promise<UpdateManifest> {
   }
 }
 
+// T06055：解析 GitHub API Token。配置只存环境变量名（githubTokenRef），
+// 不把明文写进 config.json；未配置 ref 时兼容 GH_TOKEN / GITHUB_TOKEN 两种常见变量，
+// 都没有则保持匿名请求（仍可用，只是 60 次/小时配额，易被共享出口 IP 触发 403）。
+function resolveGithubToken(cfg: UpdateConfig): string {
+  const ref = (cfg.githubTokenRef ?? '').trim();
+  const explicit = ref ? (process.env[ref] ?? '').trim() : '';
+  if (explicit) return explicit;
+  // 配置的变量名未注入时，仍兼容两种 GitHub 常见变量名，避免升级用户因变量名差异退化为匿名请求。
+  return (process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? '').trim();
+}
+
 // 通道二：GitHub Releases latest（T04534 新增，默认通道）。
 // 为什么取 releases/latest 而不是 tags：latest 已由 GitHub 排除 draft/prerelease，
 //   且带 assets（安装包下载地址）与 published_at，一次请求即可归一化成 UpdateManifest。
@@ -262,15 +275,33 @@ async function fetchGithubRelease(cfg: UpdateConfig): Promise<UpdateManifest> {
   try {
     let res: Response;
     try {
+      // T06055：带 Token 时走认证请求（5000 次/小时），避免与同出口 IP 的匿名请求
+      // 共享 60 次/小时配额；Token 只放 Authorization 头，不进 URL/日志。
+      const token = resolveGithubToken(cfg);
+      const headers: Record<string, string> = {
+        'User-Agent': UPDATE_UA,
+        Accept: 'application/vnd.github+json',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
       res = await fetch(`${GITHUB_API_BASE}/repos/${repo}/releases/latest`, {
         signal: controller.signal,
-        headers: { 'User-Agent': UPDATE_UA, Accept: 'application/vnd.github+json' },
+        headers,
       });
     } catch (err) {
       throw new UpdateSourceError('network', err instanceof Error ? err.message : String(err));
     }
     // 404 = 仓库尚无 published Release（本单用户实际遇到的场景），
-    // 403/429 = 限流，5xx = 上游故障；都不是"网络不可达"，带状态码交给前端如实提示。
+    // 403/429 = 限流（未认证 60 次/小时耗尽，或 Token 失效/权限不足），
+    // 5xx = 上游故障；都不是"网络不可达"，带状态码交给前端如实提示。
+    if (res.status === 403 || res.status === 429) {
+      const remaining = res.headers?.get?.('x-ratelimit-remaining');
+      const reset = res.headers?.get?.('x-ratelimit-reset');
+      const resetText = reset && /^\d+$/.test(reset)
+        ? new Date(Number(reset) * 1000).toISOString()
+        : '';
+      const detail = `HTTP ${res.status}${remaining === '0' ? '（GitHub API 限额已用尽' + (resetText ? `，重置于 ${resetText}` : '') + '）' : ''}`;
+      throw new UpdateSourceError('rate_limit', `github releases HTTP ${res.status}`, detail);
+    }
     if (!res.ok) {
       throw new UpdateSourceError('http', `github releases HTTP ${res.status}`, `HTTP ${res.status}`);
     }

@@ -183,6 +183,27 @@ describe('B · 通道判定与 SSRF 结构白名单', () => {
     expect(data.latest).toBe('0.1.202610301');
   });
 
+  it('T06055 配置 token 环境变量名 → GitHub 请求带 Authorization，避免匿名 60 次/小时限流', async () => {
+    const ENV_NAME = 'T06055_TEST_GITHUB_TOKEN';
+    process.env[ENV_NAME] = 'fake-token-for-test';
+    try {
+      fetchMock.mockResolvedValue(jsonResponse(githubRelease()));
+      app = await buildApp({
+        enabled: true,
+        manifestUrl: '',
+        githubRepo: GITHUB_REPO,
+        githubTokenRef: ENV_NAME,
+      });
+      await checkUpdate(app);
+      const headers = (fetchMock.mock.calls[0][1] as { headers: Record<string, string> }).headers;
+      expect(headers.Authorization).toBe('Bearer fake-token-for-test');
+      expect(headers['User-Agent']).toBe('KarpathyWikiUpdate/1.0');
+      expect(headers.Accept).toBe('application/vnd.github+json');
+    } finally {
+      delete process.env[ENV_NAME];
+    }
+  });
+
   it('manifestUrl 非空时优先于 githubRepo（T00883 信任根语义不变），source=remote', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ version: '9.9.9', downloadUrl: 'https://example.test/a.bin', sha256: 'ff', publishedAt: '2026-01-01' }));
     app = await buildApp({ enabled: true, manifestUrl: 'https://example.test/m.json', githubRepo: GITHUB_REPO });
@@ -442,12 +463,28 @@ describe('D · T05702 远端失败原因细分', () => {
     expect(data.error_detail).toBe('HTTP 404');
   });
 
-  it('HTTP 429 限流 → http + HTTP 429（与 404 区分开）', async () => {
+  it('HTTP 429 限流 → rate_limit + HTTP 429（与 404 区分开）', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ message: 'rate limited' }, false, 429));
     app = await buildApp(githubCfg);
     const data = await checkUpdate(app);
-    expect(data.error_kind).toBe('http');
+    expect(data.error_kind).toBe('rate_limit');
     expect(data.error_detail).toBe('HTTP 429');
+  });
+
+  it('T06055 HTTP 403 限流 → rate_limit，并记录限额重置时间', async () => {
+    const reset = String(Math.floor(Date.now() / 1000) + 600);
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 403,
+      headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset }),
+      json: async () => ({ message: 'API rate limit exceeded' }),
+    } as unknown as Response);
+    app = await buildApp(githubCfg);
+    const data = await checkUpdate(app);
+    expect(data.source).toBe('local-fallback');
+    expect(data.error_kind).toBe('rate_limit');
+    expect(data.error_detail).toContain('HTTP 403');
+    expect(data.error_detail).toContain('限额已用尽');
   });
 
   it('响应 200 但 JSON 解析失败 → response（请求成功不算网络不可达）', async () => {

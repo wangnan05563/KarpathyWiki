@@ -55,8 +55,12 @@ describe('T05702 检查失败文案映射', () => {
   });
 
   it('其它 HTTP 状态 → 更新源返回异常', () => {
-    expect(checkFailureLabel('http', 'HTTP 429')).toBe('更新源返回异常');
     expect(checkFailureLabel('http', 'HTTP 500')).toBe('更新源返回异常');
+  });
+
+  it('T06055 GitHub API 限流 → 独立文案，不再笼统显示「更新源返回异常」', () => {
+    expect(checkFailureLabel('rate_limit', 'HTTP 403')).toBe('更新源请求被限流');
+    expect(checkFailureLabel('rate_limit', 'HTTP 429')).toBe('更新源请求被限流');
   });
 
   it('配置错误 → 更新源配置有误', () => {

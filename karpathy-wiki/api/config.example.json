@@ -76,6 +76,7 @@
     "enabled": true,
     "manifestUrl": "",
     "githubRepo": "wangnan05563/KarpathyWiki",
+    "githubTokenRef": "GH_TOKEN",
     "timeoutMs": 8000
   }
 }

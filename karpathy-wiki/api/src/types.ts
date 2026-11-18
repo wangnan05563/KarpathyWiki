@@ -411,6 +411,10 @@ export interface UpdateConfig {
   // GitHub 仓库（owner/repo 形态，如 'wangnan05563/KarpathyWiki'）。
   // 走 https://api.github.com/repos/<owner>/<repo>/releases/latest 取 tag_name 与安装包资产。
   githubRepo?: string;
+  // GitHub API Token 的环境变量名（默认 GH_TOKEN，回退 GITHUB_TOKEN）。
+  // 只存变量名不存明文：未认证请求共享 60 次/小时的出口配额，容易被 403 rate limit；
+  // 配置后走 Bearer 认证（5000 次/小时），也支持私有仓库。
+  githubTokenRef?: string;
   // 拉取 manifest / GitHub Releases 的超时（毫秒）。默认 8000。
   timeoutMs?: number;
 }

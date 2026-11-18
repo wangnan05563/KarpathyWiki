@@ -283,6 +283,9 @@ function defaultConfig(): AppConfig {
       enabled: true,
       manifestUrl: '',
       githubRepo: 'wangnan05563/KarpathyWiki',
+      // T06055：未认证 GitHub API 仅 60 次/小时/出口 IP，易被 403 限流；
+      // 只配置环境变量名（不落明文），缺省时自动回退 GH_TOKEN / GITHUB_TOKEN。
+      githubTokenRef: 'GH_TOKEN',
       timeoutMs: 8000,
     },
   };

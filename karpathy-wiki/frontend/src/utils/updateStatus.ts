@@ -13,10 +13,11 @@ export function updateOffKind(source?: string, reason?: string): UpdateOffKind |
 // 旧实现无论 404（远端暂无发布版本）、配置写错、JSON 解析失败都显示
 // 「远端更新源不可达」，与实际原因不符且误导排障方向。
 // 未知/旧后端（没有 error_kind）仍按网络不可达兜底，保持向后兼容。
-export type CheckFailureKind = 'config' | 'network' | 'http' | 'response';
+export type CheckFailureKind = 'config' | 'network' | 'http' | 'rate_limit' | 'response';
 
 export function checkFailureLabel(kind?: string, detail?: string): string {
   if (kind === 'config') return '更新源配置有误';
+  if (kind === 'rate_limit') return '更新源请求被限流';
   if (kind === 'response') return '更新源响应异常';
   if (kind === 'http') {
     if (detail?.includes('404')) return '远端暂无已发布版本';
