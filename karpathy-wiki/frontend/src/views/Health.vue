@@ -17,6 +17,7 @@ import { ElMessage } from 'element-plus';
 import {
   Warning,
   CircleCheck,
+  Search,
   MagicStick,
   RefreshRight,
   Lightning,
@@ -46,6 +47,8 @@ import {
   groupRowsByDir,
   takeVisible,
   splitByActionable,
+  fixableKeys,
+  sectionSelection,
   buildFixPayloadFromSelection,
   selectionBreakdown,
   formatDuration,
@@ -113,11 +116,24 @@ const limits = reactive<Record<IssueKind, number>>({
 
 const allRows = computed<IssueRow[]>(() => (report.value ? buildIssueRows(report.value) : []));
 const searchRows = computed(() => filterRows(allRows.value, keyword.value));
+const isFiltering = computed(() => keyword.value.trim().length > 0);
 const split = computed(() => splitByActionable(allRows.value));
+const filteredSplit = computed(() => splitByActionable(searchRows.value));
 const totalIssues = computed(() => split.value.total);
 const fixableTotal = computed(() => split.value.autoFixable);
+const filteredFixableKeys = computed(() => fixableKeys(searchRows.value));
+const filteredFixableCount = computed(() => filteredFixableKeys.value.length);
 const healthStatus = computed<'healthy' | 'warning'>(() =>
   totalIssues.value === 0 ? 'healthy' : 'warning',
+);
+// 搜索无命中时不能沿用「需处理」警报，也不该误报「系统良好」——单独给中性空态。
+const summaryStatus = computed<'healthy' | 'warning' | 'empty'>(() => {
+  if (isFiltering.value) return filteredSplit.value.total === 0 ? 'empty' : 'warning';
+  return healthStatus.value;
+});
+const summarySplit = computed(() => (isFiltering.value ? filteredSplit.value : split.value));
+const selectAllLabel = computed(() =>
+  isFiltering.value ? `全选筛选结果（${filteredFixableCount.value}）` : `全选可修复（${filteredFixableCount.value}）`,
 );
 
 // T04554：坏 frontmatter 页的可见计数与清单。这类页不参与孤立/断链/过期判定
@@ -154,10 +170,12 @@ interface SectionView {
   meta: IssueSectionMeta;
   count: number;
   fixableCount: number;
+  selectedFixable: number;
   groups: DirGroup[] | null;
   visible: IssueRow[];
   hiddenCount: number;
   allSelected: boolean;
+  partialSelected: boolean;
 }
 
 // 目录聚合下按「每个目录 Top-N」折叠：597 项聚成目录视图后渲染量仍可控
@@ -175,7 +193,8 @@ const sectionViews = computed<SectionView[]>(() =>
   ISSUE_SECTIONS.map((meta) => {
     const rows = rowsOfKind(searchRows.value, meta.kind);
     const limit = limits[meta.kind];
-    const fixableCount = rows.filter((r) => r.fixable).length;
+    const selection = sectionSelection(rows, selected.value);
+    const fixableCount = selection.fixableCount;
     let visible: IssueRow[] = [];
     let hiddenCount = 0;
     let groups: DirGroup[] | null = null;
@@ -189,15 +208,16 @@ const sectionViews = computed<SectionView[]>(() =>
       visible = slice.visible;
       hiddenCount = slice.hiddenCount;
     }
-    const selectedFixable = rows.filter((r) => r.fixable && selected.value.has(r.key)).length;
     return {
       meta,
       count: rows.length,
       fixableCount,
+      selectedFixable: selection.selectedFixable,
       groups,
       visible,
       hiddenCount,
-      allSelected: fixableCount > 0 && selectedFixable === fixableCount,
+      allSelected: selection.allSelected,
+      partialSelected: selection.partialSelected,
     };
   }),
 );
@@ -222,11 +242,19 @@ function toggleKind(kind: IssueKind, checked: boolean): void {
 }
 
 function selectAllFixable(): void {
-  selected.value = new Set(allRows.value.filter((r) => r.fixable).map((r) => r.key));
+  selected.value = new Set(filteredFixableKeys.value);
 }
 
 function clearSelection(): void {
   selected.value = new Set();
+}
+
+// 分类快捷导航：4 类问题在 1440×900 下首屏只露出第一类，报告可长达 4000px；
+// 顶部计数条点击后直达对应 section，避免用户靠滚动寻找。
+function scrollToKind(kind: IssueKind): void {
+  const el = document.querySelector<HTMLElement>(`[data-section-kind="${kind}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 const selectionSummary = computed(() => selectionBreakdown(allRows.value, selected.value));
@@ -595,7 +623,7 @@ onMounted(() => {
       <div class="health-head">
         <div class="head-text">
           <h2 class="head-title grad-text">体检中心</h2>
-          <p class="head-tip">检测孤立页面、断链与过期内容</p>
+          <p class="head-tip">检测孤立页面、断链、过期内容与知识时效</p>
         </div>
         <div class="head-actions">
           <el-button
@@ -624,20 +652,40 @@ onMounted(() => {
 
       <!-- 体检结果摘要：状态徽章 + 总数拆分「可自动修复 / 需人工判断」（H5） -->
       <div v-if="report" class="summary-bar">
-        <div class="summary-item" :class="healthStatus">
-          <el-icon v-if="healthStatus === 'healthy'"><CircleCheck /></el-icon>
+        <div class="summary-item" :class="summaryStatus">
+          <el-icon v-if="summaryStatus === 'healthy'"><CircleCheck /></el-icon>
+          <el-icon v-else-if="summaryStatus === 'empty'"><Search /></el-icon>
           <el-icon v-else><Warning /></el-icon>
           <span class="summary-text">
-            {{
-              healthStatus === 'healthy'
-                ? '系统状态良好'
-                : `发现 ${totalIssues} 个问题 · 需要处理`
-            }}
+            <template v-if="summaryStatus === 'empty'">没有匹配当前搜索的问题</template>
+            <template v-else-if="isFiltering">筛选出 {{ filteredSplit.total }} 个问题</template>
+            <template v-else-if="healthStatus === 'healthy'">系统状态良好</template>
+            <template v-else>发现 {{ totalIssues }} 个问题 · 需要处理</template>
           </span>
         </div>
-        <span v-if="totalIssues > 0" class="summary-split">
-          可自动修复 {{ split.autoFixable }} · 需人工判断 {{ split.manualReview }}
+        <span v-if="totalIssues > 0 && summaryStatus !== 'empty'" class="summary-split">
+          可自动修复 {{ summarySplit.autoFixable }} · 需人工判断 {{ summarySplit.manualReview }}
+          <template v-if="isFiltering"> · 全库 {{ totalIssues }} 项</template>
         </span>
+      </div>
+
+      <!-- 分类快捷导航：点击直达对应问题区；搜索时计数同步收窄，0 项不可点 -->
+      <div v-if="report && totalIssues > 0" class="category-nav" data-testid="health-category-nav">
+        <button
+          v-for="sec in sectionViews"
+          :key="`nav-${sec.meta.kind}`"
+          type="button"
+          class="category-chip"
+          :class="[sec.meta.iconClass, { empty: sec.count === 0 }]"
+          :disabled="sec.count === 0"
+          :data-tip="`跳转到${sec.meta.title}（${sec.count}）`"
+          :data-testid="`health-category-${sec.meta.kind}`"
+          @click="scrollToKind(sec.meta.kind)"
+        >
+          <span class="category-chip-icon">{{ sec.meta.icon }}</span>
+          <span class="category-chip-label">{{ sec.meta.title }}</span>
+          <span class="category-chip-count">{{ sec.count }}</span>
+        </button>
       </div>
 
       <!-- T04554：坏 frontmatter 的可见计数（含 0），清单可点开直达详情页修正坏头。
@@ -821,6 +869,7 @@ onMounted(() => {
             class="search-input"
             placeholder="搜索路径或断链目标"
             clearable
+            aria-label="搜索体检问题"
             data-tip="搜索 - 按路径或断链目标筛选问题列表"
           />
           <el-checkbox v-model="groupByDir" size="small" data-tip="按目录聚合 - 把同一目录的问题归组显示">
@@ -831,13 +880,18 @@ onMounted(() => {
           </span>
           <div class="toolbar-spacer"></div>
           <el-button
+            v-if="filteredFixableCount > 0"
             size="small"
             text
             class="tool-btn"
-            data-tip="全选可修复 - 选中当前所有可自动修复的问题"
+            :data-tip="
+              isFiltering
+                ? `全选筛选结果 - 只选中当前搜索命中的 ${filteredFixableCount} 个可自动修复项`
+                : `全选可修复 - 选中当前所有 ${filteredFixableCount} 个可自动修复的问题`
+            "
             @click="selectAllFixable"
           >
-            全选可修复
+            {{ selectAllLabel }}
           </el-button>
           <el-button
             v-if="selectionSummary.total > 0"
@@ -871,7 +925,12 @@ onMounted(() => {
 
         <!-- 体检详情：4 类问题共用同一套 sectionView 渲染 -->
         <div class="health-body">
-          <div v-for="sec in sectionViews" :key="sec.meta.kind" class="issue-section hover-glow">
+          <div
+            v-for="sec in sectionViews"
+            :key="sec.meta.kind"
+            class="issue-section hover-glow"
+            :data-section-kind="sec.meta.kind"
+          >
             <div class="section-head">
               <span class="section-icon" :class="sec.meta.iconClass">{{ sec.meta.icon }}</span>
               <span class="section-title">{{ sec.meta.title }}</span>
@@ -880,6 +939,7 @@ onMounted(() => {
                 v-if="sec.fixableCount > 0"
                 class="section-select-all"
                 :model-value="sec.allSelected"
+                :indeterminate="sec.partialSelected"
                 size="small"
                 :disabled="anyFixing"
                 :data-tip="`全选本类 - 选中当前筛选结果中 ${sec.fixableCount} 个可自动修复项`"
@@ -1191,11 +1251,77 @@ onMounted(() => {
   box-shadow: 0 0 20px var(--accent-pink-a30);
 }
 
+/* 搜索无命中：中性紫，不伪装成「系统良好」，也不沿用红色告警 */
+.summary-item.empty {
+  background: linear-gradient(135deg, var(--accent-purple-a12), var(--accent-purple-a05));
+  border-color: var(--purple-readable);
+  color: var(--text-base);
+  box-shadow: none;
+}
+
 /* H5：可自动修复 / 需人工判断拆分，混合计数不再误导 */
 .summary-split {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-soft);
+}
+
+/* 分类快捷导航：把 4 类问题的计数前置成可点击入口，长报告不必靠滚动寻找 */
+.category-nav {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 18px;
+}
+
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--purple-readable);
+  border-radius: var(--radius-pill);
+  background: var(--accent-purple-a08);
+  color: var(--text-base);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+
+.category-chip:hover:not(:disabled),
+.category-chip:focus-visible {
+  border-color: var(--accent-readable);
+  background: var(--accent-cyan-a10);
+  color: var(--accent-readable, var(--neon-cyan, #00f5ff));
+  outline: none;
+}
+
+.category-chip:focus-visible {
+  box-shadow: var(--glow-cyan);
+}
+
+.category-chip.empty {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.category-chip-icon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.category-chip-count {
+  min-width: 18px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-pink-a10);
+  color: var(--text-bright);
+  font-weight: 700;
+  text-align: center;
 }
 
 /* T04554：坏 frontmatter 可见计数。0 时低调（确认无坏页），>0 时才用告警色。 */
@@ -1545,6 +1671,8 @@ onMounted(() => {
   border: 1px solid var(--purple-readable);
   border-radius: var(--radius-card);
   transition: all 0.3s ease;
+  /* 分类快捷导航 scrollIntoView 时给标题留出呼吸空间 */
+  scroll-margin-top: 18px;
 }
 
 .section-head {
@@ -1771,5 +1899,130 @@ onMounted(() => {
 
 .clear-logs-btn:hover {
   color: var(--pink-readable, var(--accent-pink, #ff006e)) !important;
+}
+
+/* ===== 窄屏 / 移动端承载 =====
+   体检中心从「我的 → 功能入口」挂载桌面视图（MobileShell T02914 同款机制），
+   这里把桌面双栏/固定宽度布局压成单列，避免 390px 下横向溢出。 */
+@media (max-width: 900px) {
+  .health-card {
+    padding: 18px 16px;
+  }
+
+  .health-card.is-viewport-blur .health-blur-layer {
+    margin: -18px -16px calc(18px - 100vh);
+  }
+
+  .health-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .head-text {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .head-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .summary-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .summary-item {
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .summary-split {
+    flex-basis: 100%;
+  }
+
+  .category-nav {
+    margin: -2px 0 14px;
+  }
+
+  .list-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+
+  .toolbar-spacer {
+    display: none;
+  }
+
+  .selection-bar {
+    flex-wrap: wrap;
+  }
+
+  .issue-section {
+    padding: 14px;
+  }
+
+  .section-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .section-title {
+    flex: 1 1 calc(100% - 40px);
+    min-width: 0;
+  }
+
+  .section-select-all {
+    min-height: 28px;
+  }
+
+  .issue-item {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .list-more {
+    flex-wrap: wrap;
+  }
+
+  .estimate-grid {
+    flex-wrap: wrap;
+  }
+
+  .estimate-item {
+    flex: 1 1 calc(50% - 8px);
+  }
+
+  .fix-log-section {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .summary-item {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .category-chip {
+    flex: 1 1 calc(50% - 8px);
+    justify-content: center;
+  }
+
+  .category-chip-label {
+    flex: 1;
+    text-align: left;
+  }
+
+  .estimate-item {
+    flex-basis: 100%;
+  }
 }
 </style>

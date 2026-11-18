@@ -87,6 +87,37 @@ export function rowsOfKind(rows: IssueRow[], kind: IssueKind): IssueRow[] {
   return rows.filter((r) => r.kind === kind);
 }
 
+// 当前列表可批量修复项的 key 集：搜索/筛选后的「全选」必须只选当前可见范围，
+// 不能把被搜索隐藏的问题一起带进批量修复队列。
+export function fixableKeys(rows: IssueRow[]): string[] {
+  return rows.filter((r) => r.fixable).map((r) => r.key);
+}
+
+export interface SectionSelection {
+  fixableCount: number;
+  selectedFixable: number;
+  allSelected: boolean;
+  partialSelected: boolean;
+}
+
+// 分类标题上的「全选本类」三态：全选 / 未选 / 部分选中（indeterminate），
+// 避免只选了一部分时标题复选框仍显示未选中、让用户误以为选择丢失。
+export function sectionSelection(rows: IssueRow[], selected: Set<string>): SectionSelection {
+  let fixableCount = 0;
+  let selectedFixable = 0;
+  for (const row of rows) {
+    if (!row.fixable) continue;
+    fixableCount++;
+    if (selected.has(row.key)) selectedFixable++;
+  }
+  return {
+    fixableCount,
+    selectedFixable,
+    allSelected: fixableCount > 0 && selectedFixable === fixableCount,
+    partialSelected: selectedFixable > 0 && selectedFixable < fixableCount,
+  };
+}
+
 // 按目录聚合：保持原顺序，返回 { dir, rows } 列表；不聚合时由调用方直接使用扁平 rows。
 export function groupRowsByDir(rows: IssueRow[]): Array<{ dir: string; rows: IssueRow[] }> {
   const order: string[] = [];

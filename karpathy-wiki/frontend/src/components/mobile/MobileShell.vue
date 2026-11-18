@@ -15,6 +15,7 @@ import { MOBILE_TABS } from '../../config/mobileTabs';
 import Skill from '../../views/Skill.vue';
 import Cleanup from '../../views/Cleanup.vue';
 import DataClean from '../../views/DataClean.vue';
+import Health from '../../views/Health.vue';
 
 // 移动端外壳：底部 5 Tab 导航 + 登录门 + 内容切换（SRS FR-MOB-NAV）。
 // 完全复用桌面端 stores/services，不引入 vue-router（与项目单 SPA 约定一致）。
@@ -56,10 +57,11 @@ const activeTab = ref<TabKey>('query');
 
 // T02914：「我的 → 功能入口」打开的桌面页。打开时主区域整体切换为该桌面视图，
 // 点任意 Tab 或返回按钮即关闭回原 Tab——5 Tab 布局不动。
-type FeatureKey = 'skill' | 'cleanup' | 'dataclean';
+type FeatureKey = 'health' | 'skill' | 'cleanup' | 'dataclean';
 const featureView = ref<FeatureKey | null>(null);
-const featureComps: Record<FeatureKey, unknown> = { skill: Skill, cleanup: Cleanup, dataclean: DataClean };
+const featureComps: Record<FeatureKey, unknown> = { health: Health, skill: Skill, cleanup: Cleanup, dataclean: DataClean };
 const featureTitles: Record<FeatureKey, string> = {
+  health: '体检中心',
   skill: '技能管理',
   cleanup: '缓存与日志清理',
   dataclean: '页面质量清洗',

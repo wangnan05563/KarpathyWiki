@@ -102,8 +102,10 @@ async function logout() {
 
 // T02914：功能入口按 AuthPermission 显隐（复用 authStore.hasPermission，不新建白名单）。
 // dataclean 与 cleanup 共用桌面同名权限（menu.ts：两页都挂 cleanup 权限点）。
-type FeatureKey = 'skill' | 'cleanup' | 'dataclean';
+// health：体检中心是运维高频页，移动端补入口后可直接在手机上查看并重跑体检。
+type FeatureKey = 'health' | 'skill' | 'cleanup' | 'dataclean';
 const allFeatures: Array<{ key: FeatureKey; label: string; perm: AuthPermission }> = [
+  { key: 'health', label: '体检中心', perm: 'health' },
   { key: 'skill', label: '技能管理', perm: 'skill' },
   { key: 'cleanup', label: '缓存与日志清理', perm: 'cleanup' },
   { key: 'dataclean', label: '页面质量清洗', perm: 'cleanup' },

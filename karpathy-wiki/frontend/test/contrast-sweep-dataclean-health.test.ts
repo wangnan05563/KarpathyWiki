@@ -1,6 +1,6 @@
 // T04449 口径推广·第三组：数据清洗页（DataClean.vue）+ 体检页（Health.vue）。
 // 与首组/第二组同一缺陷族：把为深色霓虹底设计的强调色基名直接写进 color / border(-color) / outline，
-// 在浅底主题上跌破 WCAG AA。本组覆盖两页全部 63 处「基色当前景」消费点（清洗页 33 + 体检页 30），
+// 在浅底主题上跌破 WCAG AA。本组覆盖两页全部 71 处「基色当前景」消费点（清洗页 34 + 体检页 37），
 // 其中包含 CSS 扫描看不见的模板内联 style（清洗页 3 处）——它们同样是用户可见文字。
 //
 // 口径边界（写清楚，避免下一组误判）：
@@ -133,6 +133,11 @@ const AUDIT: AuditRow[] = [
   { label: '体检页·坏头汇总条描边（红族）', fg: 'var(--pink-readable)', bg: 'var(--accent-magenta-a08)', kind: 'ui' },
   { label: '体检页·坏头汇总计数（红族）', fg: 'var(--pink-readable)', bg: 'var(--accent-magenta-a08)', kind: 'text' },
   { label: '体检页·坏头页路径（青族）', fg: 'var(--accent-readable)', bg: 'var(--bg-deep)', kind: 'text' },
+  // 体检中心 UI 优化：分类快捷导航与空搜索中性态（新增 4 处 readable 前景）
+  { label: '体检页·分类快捷导航描边（紫族）', fg: 'var(--purple-readable)', bg: CARD, kind: 'ui' },
+  { label: '体检页·分类快捷导航 hover 描边', fg: 'var(--accent-readable)', bg: CARD, kind: 'ui' },
+  { label: '体检页·分类快捷导航 hover 文字', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
+  { label: '体检页·空搜索摘要描边（紫族）', fg: 'var(--purple-readable)', bg: CARD, kind: 'ui' },
 ];
 
 /** readable 消费点总数（数 token 名出现次数，不受单行规则 / 内联 style / !important 排版影响） */
@@ -145,18 +150,18 @@ const TINT_STROKES: Record<string, Record<string, number>> = {
 };
 
 describe('T04449 推广第三组：清洗页/体检页前景逐主题达标', () => {
-  it('8 主题 × 67 面全部达 AA（文本 4.5 / 非文本 3.0）', () => {
+  it('8 主题 × 71 面全部达 AA（文本 4.5 / 非文本 3.0）', () => {
     const failures = auditThemes(AUDIT, themes);
     expect(failures, formatFailures(failures)).toEqual([]);
   });
 
   it('清单规模与两页实现严格对齐（防止清单与代码脱钩空转）', () => {
-    expect(AUDIT.length).toBe(67);
+    expect(AUDIT.length).toBe(71);
     const dc = readFileSync(join(ROOT, FILES[0]), 'utf8');
     const he = readFileSync(join(ROOT, FILES[1]), 'utf8');
     // T04468 起计数含描边账（DataClean 16 / Health 22 处 tint 描边接入 readable）
     expect(readableRefCount(dc), 'DataClean.vue 的 readable 消费点数与登记值不一致').toBe(50);
-    expect(readableRefCount(he), 'Health.vue 的 readable 消费点数与登记值不一致').toBe(55);
+    expect(readableRefCount(he), 'Health.vue 的 readable 消费点数与登记值不一致').toBe(59);
   });
 
   it('每个包裹表达式括号平衡（防止接入器吃掉右括号）', () => {

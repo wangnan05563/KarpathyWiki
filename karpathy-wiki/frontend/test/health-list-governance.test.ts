@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   buildIssueRows,
   filterRows,
@@ -6,6 +8,8 @@ import {
   groupRowsByDir,
   takeVisible,
   splitByActionable,
+  fixableKeys,
+  sectionSelection,
   buildFixPayloadFromSelection,
   selectionBreakdown,
   dirOf,
@@ -104,6 +108,49 @@ describe('splitByActionable', () => {
   });
 });
 
+describe('fixableKeys / sectionSelection（搜索范围与三态）', () => {
+  const rows = buildIssueRows(report());
+
+  it('搜索后全选只取命中行，不把被隐藏的问题带进批量队列', () => {
+    const filtered = filterRows(rows, 'B.MD');
+    expect(filtered).toHaveLength(1);
+    expect(fixableKeys(filtered)).toEqual([orphanKey('notes/b.md')]);
+    // 对照：全库可修复 4 项（3 孤立 + 1 断链），证明筛选确实收窄了选择范围
+    expect(fixableKeys(rows)).toHaveLength(4);
+  });
+
+  it('分类标题复选框三态：未选 / 部分 / 全选', () => {
+    const orphans = rowsOfKind(rows, 'orphan');
+    expect(sectionSelection(orphans, new Set())).toMatchObject({
+      fixableCount: 3,
+      selectedFixable: 0,
+      allSelected: false,
+      partialSelected: false,
+    });
+    expect(sectionSelection(orphans, new Set([orphanKey('notes/a.md')]))).toMatchObject({
+      selectedFixable: 1,
+      allSelected: false,
+      partialSelected: true,
+    });
+    expect(
+      sectionSelection(orphans, new Set(orphans.map((r) => r.key))),
+    ).toMatchObject({
+      selectedFixable: 3,
+      allSelected: true,
+      partialSelected: false,
+    });
+  });
+
+  it('没有可修复项的分类不显示全选态', () => {
+    const manual = rowsOfKind(rows, 'stale');
+    expect(sectionSelection(manual, new Set(manual.map((r) => r.key)))).toMatchObject({
+      fixableCount: 0,
+      allSelected: false,
+      partialSelected: false,
+    });
+  });
+});
+
 describe('buildFixPayloadFromSelection / selectionBreakdown', () => {
   const rows = buildIssueRows(report());
 
@@ -137,5 +184,24 @@ describe('时长文案', () => {
     expect(formatElapsed(0)).toBe('00:00');
     expect(formatElapsed(75_000)).toBe('01:15');
     expect(formatElapsed(-1000)).toBe('00:00');
+  });
+});
+
+// 体检中心 UI 优化：选择范围与三态是用户实际看到的交互，纯函数绿了但模板接回 allRows 仍会复发；
+// 这里对唯一入口做源码锁，配合 test/mobile-feature-entries.test.ts 的移动入口锁。
+describe('Health.vue 选择/导航源码守护', () => {
+  const src = readFileSync(resolve(__dirname, '../src/views/Health.vue'), 'utf8');
+
+  it('全选只接 filteredFixableKeys，不允许绕过搜索范围', () => {
+    expect(src).toContain('selected.value = new Set(filteredFixableKeys.value);');
+    expect(src).toContain('const filteredFixableKeys = computed(() => fixableKeys(searchRows.value));');
+    expect(src).toContain("isFiltering.value ? `全选筛选结果（${filteredFixableCount.value}）`");
+  });
+
+  it('分类标题复选框接 indeterminate，section 可被导航定位', () => {
+    expect(src).toContain(':indeterminate="sec.partialSelected"');
+    expect(src).toContain('partialSelected: selection.partialSelected');
+    expect(src).toContain(':data-section-kind="sec.meta.kind"');
+    expect(src).toContain('data-testid="health-category-nav"');
   });
 });

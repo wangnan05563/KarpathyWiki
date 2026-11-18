@@ -3,6 +3,7 @@
 // 此前技能/数据清洗/缓存清理在移动端零入口，且 MobileQuery 会话失效提示指向
 // 移动端根本不存在的「配置中心」页（错指引）。本期口径（T02480 用户裁决）：只补
 // 功能入口——MobileMe 按权限渲染入口，MobileShell 全宽挂载对应桌面视图。
+// 体检中心 UI 优化：沿用同一机制补入口，权限仍复用桌面 menu.ts 的 `health` 权限点。
 // 入口显隐复用 authStore.hasPermission（与桌面 filterVisibleMenus 同一权限口径）。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -36,6 +37,7 @@ vi.mock('../src/components/mobile/MobileLogin.vue', () => ({ default: { template
 vi.mock('../src/views/Skill.vue', () => ({ default: { template: '<div class="stub-view-skill" />' } }));
 vi.mock('../src/views/Cleanup.vue', () => ({ default: { template: '<div class="stub-view-cleanup" />' } }));
 vi.mock('../src/views/DataClean.vue', () => ({ default: { template: '<div class="stub-view-dataclean" />' } }));
+vi.mock('../src/views/Health.vue', () => ({ default: { template: '<div class="stub-view-health" />' } }));
 
 function makeUser(permissions: string[]): UserInfo {
   return {
@@ -75,6 +77,25 @@ describe('MobileMe 功能入口（T02914）', () => {
     const labels = w.findAll('.mme-feature-item').map((i) => i.text().replace('›', '').trim());
     expect(labels).toEqual(['缓存与日志清理', '页面质量清洗']);
     expect(w.text()).not.toContain('技能管理');
+  });
+
+  it('有 health 权限的用户：体检中心入口可见并排在首位，点击 emit health', async () => {
+    const w = await mountMe(['health', 'skill', 'cleanup']);
+    const items = w.findAll('.mme-feature-item');
+    expect(items.map((i) => i.text().replace('›', '').trim())).toEqual([
+      '体检中心',
+      '技能管理',
+      '缓存与日志清理',
+      '页面质量清洗',
+    ]);
+    await items[0]!.trigger('click');
+    expect(w.emitted('open-feature')).toEqual([['health']]);
+  });
+
+  it('只有 query 权限的用户：体检中心不越权出现', async () => {
+    const w = await mountMe(['query']);
+    expect(w.find('.mme-features').exists()).toBe(false);
+    expect(w.text()).not.toContain('体检中心');
   });
 
   it('无相关权限的用户：整个功能入口区不渲染（不出现越权入口）', async () => {
@@ -144,12 +165,17 @@ describe('T02914 源码守护（错指引不回潮）', () => {
     expect(src).toContain("errMsg.replaceAll('配置中心 → AI 服务', '我的 → AI 服务')");
   });
 
-  it('MobileShell 三个桌面视图已接线且聆听页在功能视图打开时隐藏', () => {
+  it('MobileShell 四个桌面视图已接线且聆听页在功能视图打开时隐藏', () => {
     const src = read('../src/components/mobile/MobileShell.vue');
-    for (const view of ['Skill.vue', 'Cleanup.vue', 'DataClean.vue']) {
+    for (const view of ['Health.vue', 'Skill.vue', 'Cleanup.vue', 'DataClean.vue']) {
       expect(src).toContain(view);
     }
     expect(src).toMatch(/v-show="activeTab === 'listen' && !featureView"/);
     expect(src).toContain('@click="onTab(tab.key)"');
+  });
+
+  it('MobileMe 的 health 入口复用桌面同一权限点，不新建白名单', () => {
+    const src = read('../src/components/mobile/MobileMe.vue');
+    expect(src).toContain("{ key: 'health', label: '体检中心', perm: 'health' }");
   });
 });
