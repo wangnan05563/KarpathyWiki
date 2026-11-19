@@ -1,18 +1,24 @@
 import type { VaultService } from '../vault/vault-service.js';
 import type { DiffLine, DiffResult } from '../types.js';
 
-// 路径白名单：禁止 .. 与绝对路径，防止路径穿越
-// 为什么允许中文字符：vault 中大量页面文件名含中文（如 "恒生电子.md"、"DFB001 银行账户查询申请报文.md"），
-// 仅允许 ASCII 会导致差异对比接口对中文文件名完全不可用
-// 路径穿越防护不依赖此正则——下方 isValidVaultPath 中已显式拒绝 ".."、绝对路径与反斜杠
-const PATH_WHITELIST = /^[a-zA-Z0-9_\-\u4e00-\u9fa5/]+\.md$/;
-
+// 路径白名单：禁止 .. 与绝对路径，防止路径穿越。
+// 为什么不再使用字符白名单正则：vault 文件名是自然语言，常见中文括号、空格、英文括号、
+// 以及 "DFB001 ..." 这类带空格的名字都会被 ASCII/汉字白名单误杀，差异抽屉直接 HTTP 400。
+// 安全性不依赖允许哪些字符，而在于下面的结构性拒绝：绝对路径、反斜杠、空段、"."/".." 段。
 export function isValidVaultPath(relPath: string): boolean {
   if (!relPath || typeof relPath !== 'string') return false;
+  if (relPath.length > 240) return false;
+  if (relPath.startsWith('/') || relPath.endsWith('/')) return false;
+  if (relPath.includes('\\') || relPath.includes('\0')) return false;
+  // Windows 文件系统的保留字符：不能让 API 路径变成盘符或通配符
+  if (/[:*?"<>|]/.test(relPath)) return false;
+  if (!relPath.endsWith('.md')) return false;
   if (relPath.includes('..')) return false;
-  if (relPath.startsWith('/')) return false;
-  if (relPath.includes('\\')) return false;
-  return PATH_WHITELIST.test(relPath);
+  const segments = relPath.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
+  // 控制字符不应出现在合法文件名里（换行会破坏日志与查询参数）
+  if (/[\u0000-\u001f\u007f]/.test(relPath)) return false;
+  return true;
 }
 
 // LCS（最长公共子序列）动态规划

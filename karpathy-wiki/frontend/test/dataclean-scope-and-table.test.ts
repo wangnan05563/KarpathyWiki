@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { MisplacedPage, PageQualityScore, PrecheckWarningCategory } from '../src/types';
+import type { DuplicatePair, MisplacedPage, PageQualityScore, PrecheckWarningCategory } from '../src/types';
 import {
   ISSUE_CATEGORIES,
   MISPLACED_ISSUE_TEXT,
@@ -18,11 +18,14 @@ import {
   categoryMeta,
   categoryPaths,
   defaultTableQuery,
+  duplicateContentOverlap,
+  duplicateNeedsReview,
   filterPages,
   mergeSelection,
   misplacedSummaryText,
   pageIssueKeys,
   precheckCategoryLines,
+  precheckDisplay,
   precheckToastSummary,
   problemCount,
   promotableMisplaced,
@@ -320,5 +323,61 @@ describe('预检分类计数展示（T02907）', () => {
       { key: 'misplaced', label: 'x', count: 3 },
       { key: 'bom', label: 'y', count: 1 },
     ]))).toBe(`（${MISPLACED_ISSUE_TEXT}：3，y：1）`);
+  });
+});
+
+// T06055：预检 passed 的口径是「不阻断」，不是「没有警告」。
+// 真实数据 0 error + 474 warning 时，绿色「通过」会让用户误以为完全健康。
+describe('预检语义展示（T06055）', () => {
+  const result = (passed: boolean, warnings: string[], errors: string[] = []) => ({
+    scannedFiles: 248,
+    passed,
+    warnings,
+    errors,
+    blocked: !passed,
+    warningCategories: [],
+  });
+
+  it('0 error + 474 warning：显示 warning 级标题，并写明警告数', () => {
+    const view = precheckDisplay(result(true, new Array(474).fill('x')));
+    expect(view.type).toBe('warning');
+    expect(view.title).toContain('通过');
+    expect(view.title).toContain('474');
+  });
+
+  it('0 error + 0 warning 才是绿色通过', () => {
+    expect(precheckDisplay(result(true, []))).toEqual({ type: 'success', title: 'Vault 预检：通过' });
+  });
+
+  it('有 error 时标题直接说明错误数，不再叫「通过」', () => {
+    const view = precheckDisplay(result(false, [], ['bad frontmatter']));
+    expect(view.type).toBe('warning');
+    expect(view.title).toContain('1 个错误');
+    expect(view.title).not.toContain('通过');
+  });
+});
+
+// T06055：语义相似对不能只看标题就合并。标题 82% 的「DFB001 申请报文 / DFB002 应答报文」
+// 内容重叠只有 53%，实际是两个不同页面；低重叠对必须先看差异。
+describe('重复对防误合并（T06055）', () => {
+  const page = (path: string, title: string) => makePage({ path, title });
+  const dup = (reason: string, matchType: DuplicatePair['matchType'] = 'semantic-similar'): DuplicatePair => ({
+    pageA: page('concepts/a.md', 'DFB001 银行账户查询申请报文'),
+    pageB: page('concepts/b.md', 'DFB002 银行账户查询应答报文'),
+    similarity: 0.82,
+    matchType,
+    reason,
+  });
+
+  it('从 reason 中读出内容重叠百分比', () => {
+    expect(duplicateContentOverlap(dup('标题相似 82% + 内容重叠 53%'))).toBe(0.53);
+    expect(duplicateContentOverlap(dup('内容高度相似（Jaccard 95%）', 'near-duplicate'))).toBe(0.95);
+    expect(duplicateContentOverlap(dup('标题相似 80%'))).toBeNull();
+  });
+
+  it('语义相似且重叠 < 60% 标为需人工确认；高重叠/非语义相似不标', () => {
+    expect(duplicateNeedsReview(dup('标题相似 82% + 内容重叠 53%'))).toBe(true);
+    expect(duplicateNeedsReview(dup('标题相似 89% + 内容重叠 66%'))).toBe(false);
+    expect(duplicateNeedsReview(dup('内容高度相似（Jaccard 95%）', 'near-duplicate'))).toBe(false);
   });
 });

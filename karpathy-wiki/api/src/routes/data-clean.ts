@@ -46,7 +46,7 @@ export function registerDataCleanRoute(app: FastifyInstance, vault: VaultService
         return void reply.code(400).send({ error: 'pathA and pathB query params required' });
       }
       if (!isValidVaultPath(pathA) || !isValidVaultPath(pathB)) {
-        return void reply.code(400).send({ error: String.raw`Invalid path: must match ^[a-zA-Z0-9_\-\u4e00-\u9fa5/]+\.md$ and contain no ..` });
+        return void reply.code(400).send({ error: 'Invalid path: must be a vault-relative .md path, without .., absolute path or backslash' });
       }
       const result = await compareFiles(vault, pathA, pathB);
       return void reply.send(result);

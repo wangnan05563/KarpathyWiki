@@ -43,6 +43,10 @@ export interface AiAnalysisDuplicateGroup {
   paths: string[];
   reason: string;
   totalWordsInGroup?: number;
+  /** 组内最低内容相似度；用于前端提示「需人工判断」 */
+  lowestSimilarity?: number;
+  /** 组内存在语义相似但内容重叠较低的对，批量合并前应核对 */
+  needsReview?: boolean;
 }
 
 export interface AiAnalysisRenameItem {
@@ -145,7 +149,7 @@ export async function callLlmForAnalysis(
 
 // ─── 确定性候选提取（纯函数，可单测）───
 
-const REDUNDANT_NAME = /(^|\/)(test-|proxy-test|.*(?:-copy|副本|草稿|draft|tmp|temp|~)|copy of )/i;
+const REDUNDANT_NAME = /(^test-|^proxy-test|copy of |(?:-copy|-副本|-草稿|-draft|-tmp|-temp|-backup|-bak|~)$|(?:草稿|副本)$)/i;
 
 /** 判断某页是否为"可安全删除"的冗余候选，返回原因或 null */
 export function isRedundantCandidate(p: PageQualityScore): string | null {
@@ -155,7 +159,8 @@ export function isRedundantCandidate(p: PageQualityScore): string | null {
   if (p.qualityScore < 20 && p.metadata.wordCount < 30) {
     return '质量分极低且无实质内容，疑似废弃草稿';
   }
-  if (REDUNDANT_NAME.test(p.path.split('/').pop() || '')) {
+  const base = (p.path.split('/').pop() || '').replace(/\.md$/i, '');
+  if (REDUNDANT_NAME.test(base)) {
     return '文件名含测试/草稿/副本等冗余标记';
   }
   return null;
@@ -168,7 +173,8 @@ export function needsRename(fileName: string): boolean {
   if (/[\s_]/.test(base)) return true; // 空格或下划线
   if (/(?:^-)|(?:-$)/.test(base)) return true; // 首尾连字符
   if (/--/.test(base)) return true; // 连续连字符
-  if (/(copy|副本|草稿|draft|backup|bak|tmp|temp|～|~)/i.test(base)) return true; // 冗余词
+  // 注意：copy/draft/template 等业务词不能作为命名违规——否则会误改
+  // commercial-draft-disclosure / draft-message 这类合法领域文件名。
   if (/[^A-Za-z0-9一-龥-]/.test(base)) return true; // 其他不允许字符
   return false;
 }
@@ -178,6 +184,10 @@ export function toKebabName(fileName: string): string {
   const base = fileName.replace(/\.md$/i, '');
   const s = base
     .replace(/(copy of|副本|草稿|draft|backup|bak|tmp|temp|～|~)/gi, ' ')
+    // 驼峰边界转连字符：BaseDto → base-dto、MySQL → my-sql；
+    // 否则 basedto/mysql 这类连写名可读性差，也容易与既有 base-dto.md 冲突。
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
     .replace(/[_\s]+/g, '-')
     .replace(/[A-Z]+/g, (m) => m.toLowerCase())
     .replace(/[^A-Za-z0-9一-龥-]+/g, '-')
@@ -356,9 +366,12 @@ export async function analyzeVaultForCleanup(
     if (!rawLlm && err instanceof Error) rawLlm = '';
   }
 
-  // 合并 redundant：LLM 优先，缺项回退确定性候选
-  const redundantSource = parsed.redundant.length
-    ? parsed.redundant
+  // 合并 redundant：LLM 优先，缺项回退确定性候选。
+  // 只接受本次 payload 的冗余候选：LLM 可能编造路径，后端不能把任意现有页面当冗余页永久删除。
+  const redundantCandPaths = new Set(redundantCands.map((c) => c.path));
+  const llmRedundant = parsed.redundant.filter((item) => redundantCandPaths.has(item.path));
+  const redundantSource = llmRedundant.length
+    ? llmRedundant
     : redundantCands.map((c) => ({ path: c.path, reason: c.reason }));
   const redundant: AiAnalysisRedundantItem[] = redundantSource
     .map((item): AiAnalysisRedundantItem | null => {
@@ -375,9 +388,16 @@ export async function analyzeVaultForCleanup(
     })
     .filter((x): x is AiAnalysisRedundantItem => x !== null);
 
-  // 合并 duplicates：LLM 筛选；否则全部 dedup 组
-  const dupSource = parsed.duplicates.length
-    ? parsed.duplicates
+  // 合并 duplicates：LLM 筛选；否则全部 dedup 组。
+  // 只接受 dedup 已确认的等价类：LLM 返回的 represent/paths 必须落在同一组，否则批量去重会合并无关页面。
+  const llmDuplicates = parsed.duplicates.filter((d) => {
+    const group = dedup.duplicateGroups.find(
+      (g) => g.pages.includes(d.representativePath) && d.paths.every((p) => g.pages.includes(p)),
+    );
+    return !!group && d.paths.length >= 2 && d.paths.includes(d.representativePath);
+  });
+  const dupSource = llmDuplicates.length
+    ? llmDuplicates
     : dedup.duplicateGroups.map((g) => ({
         representativePath: g.representativePath,
         paths: g.pages,
@@ -385,20 +405,41 @@ export async function analyzeVaultForCleanup(
       }));
   const duplicates: AiAnalysisDuplicateGroup[] = dupSource
     .map((d) => {
-      const g = dedup.duplicateGroups.find((x) => x.representativePath === d.representativePath);
+      const g = dedup.duplicateGroups.find((x) => x.representativePath === d.representativePath)
+        ?? dedup.duplicateGroups.find((x) => d.paths.every((pp) => x.pages.includes(pp)));
       const paths = (g?.pages?.length ? g.pages : d.paths).filter((pp) => pageByPath.has(pp));
+      const pairMatches = dedup.matches.filter(
+        (m) => paths.includes(m.pageA.path) && paths.includes(m.pageB.path),
+      );
+      // dedup.match.similarity 是标题/综合相似度；前端「最低重叠」应展示实际内容 Jaccard，
+      // 从 reason 串中解析（如「标题相似 82% + 内容重叠 53%」），解析不到时退回 similarity。
+      const contentOverlapOf = (reason: string): number | undefined => {
+        const hit = reason.match(/内容重叠\s*(\d+)%/);
+        return hit ? Number(hit[1]) / 100 : undefined;
+      };
+      const pairOverlaps = pairMatches.map((m) => contentOverlapOf(m.reason) ?? m.similarity);
+      const lowestSimilarity = pairOverlaps.length ? Math.min(...pairOverlaps) : undefined;
+      const needsReview = pairMatches.some((m) => {
+        const overlap = contentOverlapOf(m.reason);
+        return m.matchType === 'semantic-similar' && (overlap ?? m.similarity) < 0.6;
+      });
       return {
         representativePath: d.representativePath,
         paths,
         reason: d.reason,
         totalWordsInGroup: g?.totalWordsInGroup,
+        lowestSimilarity,
+        needsReview,
       };
     })
     .filter((d) => d.paths.length >= 2 && pageByPath.has(d.representativePath));
 
-  // 合并 renames：LLM 优先，缺项回退确定性候选
-  const renameSource = parsed.renames.length
-    ? parsed.renames
+  // 合并 renames：LLM 优先，缺项回退确定性候选。
+  // 只接受候选路径：LLM 不能给未进入 rename 候选的页面改名。
+  const renameCandPaths = new Set(renameCands.map((c) => c.path));
+  const llmRenames = parsed.renames.filter((r) => renameCandPaths.has(r.path));
+  const renameSource = llmRenames.length
+    ? llmRenames
     : renameCands.map((c) => ({ path: c.path, suggestedName: c.suggestedName, reason: c.reason }));
   const renames: AiAnalysisRenameItem[] = renameSource
     .map((r) => {
@@ -407,8 +448,13 @@ export async function analyzeVaultForCleanup(
       const suggestedName = normalizeSuggestedName(r.suggestedName);
       const dir = r.path.includes('/') ? r.path.slice(0, r.path.lastIndexOf('/')) : '';
       const suggestedPath = dir ? `${dir}/${suggestedName}` : suggestedName;
-      // 过滤无效：路径不存在 / 建议名非法 / 与原名相同 / 越权
-      if (!suggestedName.endsWith('.md') || suggestedPath === r.path || suggestedPath.includes('..')) {
+      // 过滤无效：路径不存在 / 建议名非法 / 与原名相同 / 越权 / 目标文件已存在
+      if (
+        !suggestedName.endsWith('.md')
+        || suggestedPath === r.path
+        || suggestedPath.includes('..')
+        || pageByPath.has(suggestedPath)
+      ) {
         return null;
       }
       return {

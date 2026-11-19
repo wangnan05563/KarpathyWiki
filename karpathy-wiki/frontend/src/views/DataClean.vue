@@ -27,10 +27,13 @@ import {
   categoryPaths,
   conflictedMisplaced,
   defaultTableQuery,
+  duplicateContentOverlap,
+  duplicateNeedsReview,
   filterPages,
   misplacedSummaryText,
   pageIssueKeys,
   precheckCategoryLines,
+  precheckDisplay,
   precheckToastSummary,
   problemCount,
   promotableMisplaced,
@@ -52,11 +55,14 @@ const duplicateGroups = ref<DeduplicateResult['duplicateGroups']>([]);
 const dedupViewMode = ref<'pairs' | 'groups'>('pairs');
 const loading = ref(false);
 const deduping = ref(false);
+const analyzing = ref(false);
 const scanProgress = ref('');
 const selectedPages = ref<string[]>([]);
 // 永久删除端点为 requireAdmin，非管理员禁用按钮并提示
 const { isAdmin } = usePermission();
 const precheckResult = ref<PrecheckResult | null>(null);
+const prechecking = ref(false);
+const precheckView = computed(() => (precheckResult.value ? precheckDisplay(precheckResult.value) : null));
 // T02797：子目录中的页面（存量错位页）。单列一条状态而不是塞进 pages：
 // 上面的表格与「页面总数」按顶层目录平铺扫描，本来就读不到它们，混进来会让两个总数再次对不上。
 const misplaced = ref<MisplacedPage[]>([]);
@@ -69,6 +75,8 @@ const diffDrawerVisible = ref(false);
 const diffLoading = ref(false);
 const diffResult = ref<DiffResult | null>(null);
 const diffPairLabel = ref('');
+// 已成功看过差异的配对：语义相似但内容重叠偏低的对，必须先看过差异才允许合并。
+const reviewedPairKeys = ref<Set<string>>(new Set());
 
 // 后台任务进行中的加载态：用于按钮 spinner / 抽屉 spinner，提供即时反馈、避免体感卡顿。
 // 动画走 Element Plus / CSS keyframes（合成器线程），不阻塞主线程。
@@ -123,6 +131,16 @@ const dirOptions = computed(() => Array.from(new Set(pages.value.map((p) => p.me
 const pageRowPaths = computed(() => pagedRows.value.map((p) => p.path));
 const selectedSummary = computed(() => selectionSummary(selectedPages.value.length));
 const problemPages = computed(() => pages.value.filter((p) => problemCount(p, issueCtx.value) > 0).length);
+// 进度条状态：失败/未执行是红，带警告是橙，正常完成才是绿。
+// 之前只用英文 "failed" 判断，'预检失败' / 'AI 分析失败' 这类中文失败文案会被染成绿色「成功」。
+const progressTone = computed<'info' | 'success' | 'warning' | 'error'>(() => {
+  if (loading.value || prechecking.value || deduping.value || analyzing.value) return 'info';
+  const text = scanProgress.value;
+  if (!text) return 'info';
+  if (/失败|未执行|无法/.test(text)) return 'error';
+  if (/个警告/.test(text)) return 'warning';
+  return 'success';
+});
 
 function resetPage(): void {
   pageNum.value = 1;
@@ -281,6 +299,24 @@ function issueTagsOf(row: PageQualityScore): IssueKey[] {
   return pageIssueKeys(row, issueCtx.value);
 }
 
+/** 悬停可看到完整的分类串：表格列宽有限，只显示前两个 + 「+N」 */
+function issueTagsText(row: PageQualityScore): string {
+  return issueTagsOf(row)
+    .map((k) => ISSUE_CATEGORIES.find((c) => c.key === k)?.label ?? k)
+    .join(' / ');
+}
+
+function formatAnalyzedAt(value: string): string {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString('zh-CN', { hour12: false });
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /**
  * 分类卡批量动作（PRD §16 L2「每类直接给批量动作」）：
  * 能自动修的当场修（补元信息），判定型的先跑检测（标题重复→去重），
@@ -413,6 +449,8 @@ async function runDeduplication() {
     const data: DeduplicateResult = await res.json();
     duplicates.value = data.matches;
     duplicateGroups.value = data.duplicateGroups;
+    // 每次重新检测都可能出现新的配对，旧差异审阅记录不再代表当前内容。
+    reviewedPairKeys.value = new Set();
     scanProgress.value = `扫描 ${data.scannedPages} 页 · 唯一 ${data.uniquePages} · 重复对 ${data.matches.length} · 重复组 ${data.duplicateGroups.length}`;
     ElMessage.success(`去重完成：发现 ${data.matches.length} 对重复，聚合为 ${data.duplicateGroups.length} 组`);
   } catch (err) {
@@ -424,6 +462,8 @@ async function runDeduplication() {
 }
 
 async function runPrecheck() {
+  if (prechecking.value) return;
+  prechecking.value = true;
   scanProgress.value = '正在执行 Vault 预检...';
   try {
     const res = await apiFetch(`${API_BASE}/data-clean/precheck`);
@@ -432,16 +472,23 @@ async function runPrecheck() {
     // 非空断言：fetch 成功返回 json 后 precheckResult.value 一定非 null
     // 局部变量避免后续重复访问 .value，同时让 TS 在 if 分支内窄化
     const result = precheckResult.value!;
+    const warningCount = result.warnings.length;
     // T02907：toast 摘要带上分类计数（如「N 个页面在子目录里，知识库索引不到」），不止给警告总数
     const summary = precheckToastSummary(result);
-    if (result.passed) {
-      ElMessage.success(`预检通过：扫描 ${result.scannedFiles} 个文件，${result.warnings.length} 个警告${summary}`);
+    scanProgress.value = `预检完成：${result.scannedFiles} 个文件 · ${result.errors.length} 个错误 · ${warningCount} 个警告`;
+    if (result.passed && warningCount === 0) {
+      ElMessage.success(`预检通过：扫描 ${result.scannedFiles} 个文件，0 个警告${summary}`);
+    } else if (result.passed) {
+      // passed 只代表不阻断（errors=0），474 条未解析双链仍是需要看见的问题，不能用成功语气。
+      ElMessage.warning(`预检通过，但有 ${warningCount} 个警告${summary}`);
     } else {
-      ElMessage.warning(`预检发现 ${result.errors.length} 个错误，${result.warnings.length} 个警告${summary}`);
+      ElMessage.warning(`预检发现 ${result.errors.length} 个错误，${warningCount} 个警告${summary}`);
     }
   } catch (err) {
     scanProgress.value = '预检失败';
     ElMessage.error(err instanceof Error ? err.message : '预检失败');
+  } finally {
+    prechecking.value = false;
   }
 }
 
@@ -463,8 +510,8 @@ async function archiveSelected() {
 // ─── AI 智能清洗分析 ─────────────────────────────────────
 // 「AI分析」按钮：调用用户自有 BYOK 模型对当前页面集合做分类（冗余删除/重复去重/规范重命名），
 // 结论在下方分析区展示，并配套批量操作按钮直接执行。
-const analyzing = ref(false);
 const aiResult = ref<AiCleanAnalysisResult | null>(null);
+const aiError = ref('');
 
 const authStore = useAuthStore();
 
@@ -489,9 +536,13 @@ async function buildLlmConfig(): Promise<AiUserConfig | null> {
 
 async function runAiAnalysis() {
   if (analyzing.value) return;
+  aiError.value = '';
   const aiCfg = await buildLlmConfig();
   if (!aiCfg?.apiKey) {
-    ElMessage.warning('请先在「配置 / 我的」中填写完整的 API Key（BYOK），AI 分析需要用户自有模型');
+    const message = '未配置 BYOK API Key，AI 分析需要先在「配置 / 我的」里填写可用的模型密钥';
+    aiError.value = message;
+    scanProgress.value = 'AI 分析未执行：缺少 BYOK API Key';
+    ElMessage.warning(message);
     return;
   }
   analyzing.value = true;
@@ -509,10 +560,13 @@ async function runAiAnalysis() {
     const data: AiCleanAnalysisResult = await res.json();
     aiResult.value = data;
     const s = data.summary;
+    scanProgress.value = `AI 分析完成：${s.totalPages} 页 · 候选 ${s.scannedCandidatePages} 个 · 冗余 ${s.redundantCount} · 重复 ${s.duplicateGroupsCount} 组 · 重命名 ${s.renameCount}`;
     ElMessage.success(`AI 分析完成：冗余 ${s.redundantCount} · 重复 ${s.duplicateGroupsCount} 组 · 重命名 ${s.renameCount}`);
   } catch (err) {
+    const message = err instanceof Error ? err.message : 'AI 分析失败';
+    aiError.value = message;
     scanProgress.value = 'AI 分析失败';
-    ElMessage.error(err instanceof Error ? err.message : 'AI 分析失败');
+    ElMessage.error(message);
   } finally {
     analyzing.value = false;
   }
@@ -523,9 +577,11 @@ async function batchDeleteAi() {
   if (!aiResult.value || aiResult.value.redundant.length === 0) return;
   if (!isAdmin.value) { ElMessage.warning('需管理员权限才能永久删除'); return; }
   const files = aiResult.value.redundant.map((r) => r.path);
+  const preview = files.slice(0, 3).join('、') + (files.length > 3 ? ` 等 ${files.length} 个` : '');
+  const previewHint = files.length > 3 ? '（仅预览前 3 个，完整清单见下方结果区）' : '';
   try {
     await ElMessageBox.confirm(
-      `将永久删除 ${files.length} 个 AI 判定的冗余页面，此操作不可撤销。`,
+      `将永久删除 ${files.length} 个 AI 判定的冗余页面${previewHint}（${preview}），此操作不可撤销。`,
       '批量删除（AI 结论）',
       { confirmButtonText: '永久删除', cancelButtonText: '取消', type: 'warning' },
     );
@@ -563,9 +619,14 @@ async function batchDedupAi() {
     merge: g.paths.filter((p) => p !== g.representativePath),
   })).filter((g) => g.merge.length > 0);
   if (groups.length === 0) return;
+  const preview = groups.slice(0, 2).map((g) => `${g.merge.length} 页 → ${g.keep}`).join('；')
+    + (groups.length > 2 ? `；等 ${groups.length} 组` : '');
+  const previewHint = groups.length > 2 ? '（仅预览前 2 组，完整清单见下方结果区）' : '';
+  const reviewCount = aiResult.value.duplicates.filter((g) => g.needsReview).length;
+  const reviewHint = reviewCount ? `其中 ${reviewCount} 组内容重叠偏低，建议先逐组核对路径。` : '';
   try {
     await ElMessageBox.confirm(
-      `将对 ${groups.length} 组重复页面执行合并去重（保留代表页面，其余合并归档）。`,
+      `将对 ${groups.length} 组重复页面执行合并去重（保留代表页面，其余合并归档）${previewHint}：${preview}。${reviewHint}`,
       '批量去重（AI 结论）',
       { confirmButtonText: '执行去重', cancelButtonText: '取消', type: 'warning' },
     );
@@ -600,9 +661,12 @@ async function batchRenameAi() {
   if (!aiResult.value || aiResult.value.renames.length === 0) return;
   if (!isAdmin.value) { ElMessage.warning('需管理员权限才能执行重命名'); return; }
   const renames: AiAnalysisRenameItem[] = aiResult.value.renames;
+  const preview = renames.slice(0, 3).map((r) => `${r.currentName} → ${r.suggestedName}`).join('；')
+    + (renames.length > 3 ? `；等 ${renames.length} 个` : '');
+  const previewHint = renames.length > 3 ? '（仅预览前 3 个，完整清单见下方结果区）' : '';
   try {
     await ElMessageBox.confirm(
-      `将按 AI 建议对 ${renames.length} 个页面做规范化重命名（保持原目录、标题不变，不影响 [[链接]]）。`,
+      `将按 AI 建议对 ${renames.length} 个页面做规范化重命名（保持原目录、标题不变，不影响 [[链接]]）${previewHint}：${preview}。`,
       '批量重命名（AI 结论）',
       { confirmButtonText: '执行重命名', cancelButtonText: '取消', type: 'warning' },
     );
@@ -684,9 +748,25 @@ async function fixFrontmatterFor(paths: string[]) {
 }
 
 async function mergeDuplicatePair(match: DuplicatePair) {
-  try { await ElMessageBox.confirm(`将"${match.pageB.title}"合并到"${match.pageA.title}"？质量较低的页面将被合并。`, '确认合并', { confirmButtonText: '合并', cancelButtonText: '跳过', type: 'info' }); }
-  catch { return; }
   const k = pairKey(match);
+  const overlap = duplicateContentOverlap(match);
+  // 语义相似对的内容重叠可能只有 30%–50%：标题像不等于同一页（如 DFB001 申请报文 ↔ DFB002 应答报文）。
+  // 低重叠对必须先看过差异，避免用户在列表里直接点「合并」把两个不同主题的页面并掉。
+  if (duplicateNeedsReview(match) && !reviewedPairKeys.value.has(k)) {
+    ElMessage.warning(`这两页内容重叠仅 ${((overlap ?? 0) * 100).toFixed(0)}%，标题相似不代表可以合并；请先点「查看差异」确认。`);
+    return;
+  }
+  const overlapNote = overlap !== null && overlap < 0.6
+    ? `内容重叠仅 ${(overlap * 100).toFixed(0)}%，`
+    : '';
+  try {
+    await ElMessageBox.confirm(
+      `${overlapNote}确认保留 A（${match.pageA.path}，评分 ${match.pageA.qualityScore}），把 B（${match.pageB.path}，评分 ${match.pageB.qualityScore}）合并进来并归档 B？`,
+      '确认合并',
+      { confirmButtonText: '合并', cancelButtonText: '跳过', type: 'info' },
+    );
+  }
+  catch { return; }
   mergingKey.value = k; // 二次确认后进入加载态，按钮 spinner 持续显示直到合并+重扫完成
   scanProgress.value = `正在合并 ${match.pageB.title} → ${match.pageA.title}...`;
   try {
@@ -721,6 +801,7 @@ async function viewDiff(pair: DuplicatePair) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     diffResult.value = await res.json() as DiffResult;
+    reviewedPairKeys.value = new Set([...reviewedPairKeys.value, k]);
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '加载差异失败');
     diffDrawerVisible.value = false;
@@ -755,14 +836,25 @@ onMounted(() => loadPages());
         <div class="head-actions">
           <div class="head-actions-row">
             <el-button class="neon-btn" :icon="Refresh" :loading="loading" data-tip="重新扫描知识库页面并刷新本页统计" @click="loadPages">重新扫描</el-button>
-            <el-button class="neon-btn secondary" :icon="View" data-tip="只读检查：链接是否断裂、元信息能否解析，不改动文件" @click="runPrecheck">预检</el-button>
+            <el-button class="neon-btn secondary" :icon="View" :loading="prechecking" :disabled="prechecking" data-tip="只读检查：链接是否断裂、元信息能否解析，不改动文件" @click="runPrecheck">预检</el-button>
             <el-button class="neon-btn secondary" :icon="CopyDocument" :loading="deduping" data-tip="按内容哈希与相似度找出重复页面并聚合成分组" @click="runDeduplication">重复检测</el-button>
             <el-button class="neon-btn secondary" :icon="MagicStick" :loading="analyzing" data-tip="让模型把页面分成冗余 / 重复 / 待重命名三类，结论出来后可直接批量执行" @click="runAiAnalysis">AI 分析</el-button>
           </div>
           <p class="head-note">AI 分析会调用你在「配置 / 我的」里填写的模型，按你的额度计费。</p>
         </div>
       </div>
-      
+
+      <!-- AI 分析缺少 BYOK 时，不能只弹一条会消失的 toast；结果区为空会让用户以为按钮坏了。 -->
+      <el-alert
+        v-if="aiError"
+        class="ai-config-alert"
+        :title="aiError"
+        type="warning"
+        show-icon
+        closable
+        @close="aiError = ''"
+      />
+
       <!-- Mock data example (B-2) -->
       <div v-if="false" class="mock-section">
         <h4>Mock Example (for testing)</h4>
@@ -810,9 +902,9 @@ onMounted(() => loadPages());
       
       <!-- 预检结果 -->
       <!-- T02907：警告不只给总数，分类计数逐行展示（与错位块同一句话衔接，数字来自同一次扫描的计数器） -->
-      <el-alert v-if="precheckResult"
-        :title="precheckResult.passed ? 'Vault 预检：通过' : 'Vault 预检：发现问题'"
-        :type="precheckResult.passed ? 'success' : 'warning'"
+      <el-alert v-if="precheckResult && precheckView"
+        :title="precheckView.title"
+        :type="precheckView.type"
         show-icon closable style="margin-bottom:16px">
         <!-- el-alert 的描述区只认默认插槽（#description 不渲染） -->
         <div>扫描 {{ precheckResult.scannedFiles }} 个文件 · {{ precheckResult.errors.length }} 个错误 · {{ precheckResult.warnings.length }} 个警告</div>
@@ -868,7 +960,7 @@ onMounted(() => loadPages());
         </p>
       </div>
       
-      <div v-if="scanProgress" class="progress-bar" :class="{ success: !loading && !scanProgress.includes('failed') && !scanProgress.includes('Failed') }">{{ scanProgress }}</div>
+      <div v-if="scanProgress" class="progress-bar" :class="progressTone">{{ scanProgress }}</div>
       
       <!-- 搜索 / 目录筛选 / 排序状态（T02472 L3）：216 行以前无搜索、无排序、无分页，问题页翻不到 -->
       <div v-if="pages.length > 0" class="table-tools">
@@ -927,7 +1019,7 @@ onMounted(() => loadPages());
       <!-- 页面表格：默认按「问题数」倒序，最该处理的排在第一页。
            T02934：自实现行虚拟滚动（见 script 中 ROW_HEIGHT/VIRTUAL_OVERSCAN），
            DOM 只保留视口内行；50/100/200 三档共用同一套行与列宽。 -->
-      <div v-if="pages.length > 0" class="table-virtual-wrap">
+      <div v-if="pages.length > 0 && sortedPages.length > 0" class="table-virtual-wrap">
         <div ref="tableViewport" class="dc-table-viewport" @scroll.passive="onTableScroll">
           <div class="dc-table-grid dc-table-head" role="row">
             <div class="dc-th is-center" role="columnheader">
@@ -989,9 +1081,12 @@ onMounted(() => loadPages());
                 </span>
               </div>
               <div class="dc-td" role="cell">
-                <div v-if="issueTagsOf(item.row).length > 0" class="issue-tags">
-                  <span v-for="k in issueTagsOf(item.row)" :key="k" class="dc-tag dc-tag--warning issue-tag">
+                <div v-if="issueTagsOf(item.row).length > 0" class="issue-tags" :title="issueTagsText(item.row)">
+                  <span v-for="k in issueTagsOf(item.row).slice(0, 2)" :key="k" class="dc-tag dc-tag--warning issue-tag">
                     {{ ISSUE_CATEGORIES.find((c) => c.key === k)?.label ?? k }}
+                  </span>
+                  <span v-if="issueTagsOf(item.row).length > 2" class="dc-tag dc-tag--info issue-tag issue-tag-more">
+                    +{{ issueTagsOf(item.row).length - 2 }}
                   </span>
                 </div>
                 <span v-else class="no-issue">—</span>
@@ -1001,13 +1096,55 @@ onMounted(() => loadPages());
         </div>
       </div>
 
-      <div v-if="pages.length > 0" class="table-foot">
+      <!-- 移动端卡片列表：桌面表格列多且窄屏横向滚动体验差；移动壳直接给可读的逐页卡片。 -->
+      <div v-if="pages.length > 0 && sortedPages.length > 0" class="dc-mobile-list" aria-label="页面质量清单">
+        <div v-for="row in pagedRows" :key="row.path" class="dc-mobile-item">
+          <div class="dc-mobile-head">
+            <input
+              type="checkbox"
+              class="dc-row-check"
+              :checked="selectedPathSet.has(row.path)"
+              :aria-label="`选中 ${row.path}`"
+              @change="onRowCheck(row, $event)"
+            />
+            <span class="dc-mobile-title" :title="row.title">{{ row.title }}</span>
+            <span class="dc-tag" :class="`dc-tag--${scoreTagType(row.qualityScore)}`">{{ row.qualityScore }}</span>
+          </div>
+          <code class="dc-mobile-path">{{ row.path }}</code>
+          <div class="dc-mobile-tags">
+            <span v-for="k in issueTagsOf(row)" :key="k" class="dc-tag dc-tag--warning">
+              {{ ISSUE_CATEGORIES.find((c) => c.key === k)?.label ?? k }}
+            </span>
+            <span v-if="issueTagsOf(row).length === 0" class="dc-tag dc-tag--success">无问题</span>
+          </div>
+          <div class="dc-mobile-metrics">
+            <span>{{ row.metadata.wordCount }} 字</span>
+            <span>{{ row.metadata.internalLinks }} 出链</span>
+            <span>{{ row.metadata.directory }}</span>
+            <span :class="{ 'is-missing': !row.metadata.hasFrontmatter }">
+              {{ row.metadata.hasFrontmatter ? '元信息完整' : '缺元信息' }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <StateBlock
+        v-if="pages.length > 0 && sortedPages.length === 0"
+        class="table-empty"
+        state="empty"
+        compact
+        empty-title="没有匹配的页面"
+        empty-desc="当前搜索 / 分类 / 目录条件下没有页面，清空筛选后再试"
+      />
+
+      <div v-if="pages.length > 0 && sortedPages.length > 0" class="table-foot">
+        <span class="page-total">共 {{ sortedPages.length }} 个页面</span>
         <el-pagination
           v-model:current-page="pageNum"
           v-model:page-size="pageSize"
           :page-sizes="PAGE_SIZE_OPTIONS"
           :total="sortedPages.length"
-          layout="total, sizes, prev, pager, next, jumper"
+          layout="sizes, prev, pager, next, jumper"
           background
         />
       </div>
@@ -1034,9 +1171,17 @@ onMounted(() => loadPages());
                 <el-tag :type="matchTypeTag(dup.matchType)" size="small" effect="dark">
                   {{ matchTypeLabel(dup.matchType) }}
                 </el-tag>
+                <el-tag v-if="duplicateNeedsReview(dup)" type="warning" size="small" effect="plain">
+                  需人工判断
+                </el-tag>
                 <span class="dup-title-a">{{ dup.pageA.title }}</span>
                 <el-icon class="dup-vs"><Sort /></el-icon>
                 <span class="dup-title-b">{{ dup.pageB.title }}</span>
+              </div>
+              <!-- 同标题重复（如两个「恒生电子」）只显示标题无法判断该合并哪个文件，必须把路径摊开。 -->
+              <div class="dup-paths">
+                <code class="dup-path dup-path-a">A: {{ dup.pageA.path }}</code>
+                <code class="dup-path dup-path-b">B: {{ dup.pageB.path }}</code>
               </div>
               <div class="dup-meta">
                 <span class="dup-similarity">相似度 {{ (dup.similarity * 100).toFixed(0) }}%</span>
@@ -1059,7 +1204,7 @@ onMounted(() => loadPages());
                 type="success"
                 :loading="mergingKey === pairKey(dup)"
                 :disabled="mergingKey === pairKey(dup)"
-                data-tip="将质量较低的页面合并进代表页面，并归档被合并页"
+                data-tip="将质量较低的页面合并进代表页面，并归档被合并页；语义相似但内容重叠偏低的对必须先查看差异"
                 @click="mergeDuplicatePair(dup)"
               >合并到 {{ dup.pageA.title }}</el-button>
               <el-button size="small" text :disabled="mergingKey === pairKey(dup) || diffingKey === pairKey(dup)" data-tip="从重复列表中移除该对（不删除文件）" @click="duplicates.splice(idx, 1)">忽略</el-button>
@@ -1101,6 +1246,12 @@ onMounted(() => loadPages());
             <el-tag type="info" size="small" effect="plain">重命名 {{ aiResult.summary.renameCount }}</el-tag>
           </div>
         </div>
+        <p class="ai-run-meta">
+          扫描 {{ aiResult.summary.totalPages }} 页 · 候选 {{ aiResult.summary.scannedCandidatePages }} 个 · 分析时间 {{ formatAnalyzedAt(aiResult.analyzedAt) }}
+        </p>
+        <p v-if="aiResult.duplicates.length || aiResult.renames.length" class="ai-risk-note">
+          批量结论属于 AI 辅助判定：重复组按内容相似度聚类，可能包含不同业务概念的页面；重命名会改变文件名。执行前请逐条核对下方路径。
+        </p>
 
         <!-- 批量操作工具栏：与现有工具栏风格一致的幽灵/主操作按钮 -->
         <div class="ai-batch-toolbar">
@@ -1139,6 +1290,11 @@ onMounted(() => loadPages());
           <div class="ai-sub-title" style="color: var(--pink-readable, var(--accent-pink, #ff006e))">① 可安全删除的冗余页面</div>
           <div v-for="(item, idx) in aiResult.redundant" :key="'r' + idx" class="ai-item">
             <span class="ai-item-path">{{ item.path }}</span>
+            <span class="ai-item-stats">
+              <span v-if="item.score !== undefined">评分 {{ item.score }}</span>
+              <span v-if="item.wordCount !== undefined"> · {{ item.wordCount }} 字</span>
+              <span v-if="item.fileSizeBytes !== undefined"> · {{ formatFileSize(item.fileSizeBytes ?? 0) }}</span>
+            </span>
             <span class="ai-item-reason">{{ item.reason }}</span>
           </div>
         </div>
@@ -1147,7 +1303,14 @@ onMounted(() => loadPages());
         <div v-if="aiResult.duplicates.length" class="ai-sub">
           <div class="ai-sub-title" style="color: var(--pink-readable, var(--accent-pink, #ff6496))">② 可合并去重的重复页面</div>
           <div v-for="(g, idx) in aiResult.duplicates" :key="'d' + idx" class="ai-item ai-group">
-            <div class="ai-item-reason">{{ g.reason }}</div>
+            <div class="ai-item-reason">
+              {{ g.reason }}
+              <el-tag v-if="g.needsReview" type="warning" size="small" effect="plain">需人工判断</el-tag>
+            </div>
+            <div class="ai-item-stats">
+              <span v-if="g.totalWordsInGroup !== undefined">组内合计 {{ g.totalWordsInGroup }} 字</span>
+              <span v-if="g.lowestSimilarity !== undefined"> · 最低重叠 {{ (g.lowestSimilarity * 100).toFixed(0) }}%</span>
+            </div>
             <ul class="ai-group-paths">
               <li v-for="p in g.paths" :key="p" :class="{ rep: p === g.representativePath }">
                 <span class="ai-item-path">{{ p }}</span>
@@ -1185,7 +1348,7 @@ onMounted(() => loadPages());
             <el-tag type="success" size="small">共同 {{ diffResult.summary.unchanged }} 行</el-tag>
             <el-tag type="danger" size="small">A 独有 {{ diffResult.summary.removed }} 行</el-tag>
             <el-tag type="warning" size="small">B 独有 {{ diffResult.summary.added }} 行</el-tag>
-            <el-tag type="info" size="small">相似度 {{ (diffResult.summary.similarity * 100).toFixed(0) }}%</el-tag>
+            <el-tag type="info" size="small">行级相似度 {{ (diffResult.summary.similarity * 100).toFixed(0) }}%</el-tag>
           </div>
           <div class="diff-paths">
             <div class="diff-path-a">A: {{ diffResult.pathA }}</div>
@@ -1376,12 +1539,14 @@ onMounted(() => loadPages());
   overflow: auto;
 }
 
-/* 表头与行共用同一套列宽：固定列 + 两列弹性，小屏时整体横向滚动 */
+/* 表头与行共用同一套列宽：固定列 + 三列弹性，小屏时整体横向滚动。
+   1440 内容区约 1076px，旧 min-width 1120 会稳定多出 44px 裁切最后一列「问题分类」；
+   这里把非关键列压到内容真实需要的宽度，目标是在 1076px 内完整显示 10 列。 */
 .dc-table-grid {
   display: grid;
-  grid-template-columns: 48px minmax(180px, 2fr) minmax(140px, 1.5fr) 100px 90px 90px 90px 110px 110px minmax(160px, 1.5fr);
+  grid-template-columns: 44px minmax(170px, 2fr) minmax(120px, 1.4fr) 72px 70px 64px 64px 82px 92px minmax(150px, 1.6fr);
   align-items: center;
-  min-width: 1120px;
+  min-width: 1000px;
 }
 
 .dc-table-head {
@@ -1486,6 +1651,11 @@ onMounted(() => loadPages());
   display: flex;
   gap: 4px;
   overflow: hidden;
+  white-space: nowrap;
+}
+
+.issue-tag-more {
+  flex-shrink: 0;
 }
 
 .filter-count {
@@ -1498,8 +1668,20 @@ onMounted(() => loadPages());
   position: relative;
   z-index: 1;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-top: 14px;
+}
+
+.page-total {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.table-empty {
+  margin-top: 8px;
 }
 
 /* T02472 L2：分类卡（总数 + 5 类 = 3 列两行，问题数 >0 才给批量按钮） */
@@ -1535,6 +1717,8 @@ onMounted(() => loadPages());
 
 .issue-tag {
   margin: 0 4px 2px 0;
+  padding: 0 5px;
+  font-size: 11px;
 }
 
 .no-issue {
@@ -1715,6 +1899,22 @@ onMounted(() => loadPages());
   color: var(--accent-readable, var(--neon-cyan, #00f5ff));
 }
 
+.progress-bar.warning {
+  color: var(--el-color-warning);
+  border-color: var(--el-color-warning-light-5);
+}
+
+.progress-bar.error {
+  color: var(--el-color-danger);
+  border-color: var(--el-color-danger-light-5);
+}
+
+.ai-config-alert {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 16px;
+}
+
 /* 疑似重复对区块：与系统清理页 cleanup-block 同款卡片 */
 .duplicates-section {
   position: relative;
@@ -1784,6 +1984,24 @@ onMounted(() => loadPages());
 
 .dup-title-b {
   font-weight: 700;
+  color: var(--pink-readable, var(--accent-pink, #ff6496));
+}
+
+.dup-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-soft);
+  word-break: break-all;
+}
+
+.dup-path-a {
+  color: var(--accent-readable, var(--neon-cyan, #00f5ff));
+}
+
+.dup-path-b {
   color: var(--pink-readable, var(--accent-pink, #ff6496));
 }
 
@@ -2139,5 +2357,131 @@ onMounted(() => loadPages());
 .ai-group-paths li.rep {
   background: var(--accent-cyan-a10, rgba(0, 255, 200, 0.1));
   color: var(--accent-readable, var(--neon-cyan, #00f5ff));
+}
+
+.ai-run-meta {
+  margin: -4px 0 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.ai-risk-note {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-color-warning-dark-2, var(--text-soft));
+}
+
+.ai-item-stats {
+  color: var(--text-soft);
+  font-size: 11px;
+}
+
+/* 移动端卡片列表：默认隐藏，768 以下替换桌面表格，避免 1000px 表格塞进 390px 屏幕。 */
+.dc-mobile-list {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .dataclean-card {
+    padding: 16px;
+  }
+
+  .dataclean-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .head-actions {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .head-actions-row {
+    width: 100%;
+  }
+
+  .head-actions-row .el-button {
+    flex: 1 1 42%;
+    margin-left: 0;
+  }
+
+  .table-virtual-wrap {
+    display: none;
+  }
+
+  .dc-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .dc-mobile-item {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+    background: var(--bg-scene);
+    border: 1px solid var(--purple-readable);
+    border-radius: var(--radius-card);
+  }
+
+  .dc-mobile-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dc-mobile-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 700;
+    color: var(--text-bright);
+  }
+
+  .dc-mobile-path {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-soft);
+  }
+
+  .dc-mobile-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .dc-mobile-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .dc-mobile-metrics .is-missing {
+    color: var(--el-color-danger);
+  }
+
+  .table-foot :deep(.el-pagination) {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 8px;
+  }
+
+  .table-foot :deep(.el-pagination__jump) {
+    display: none;
+  }
 }
 </style>

@@ -1,7 +1,7 @@
 // wiki三期 T02472（PRD §16 L1/L2/L3）：数据清洗页口径与表格交互的纯展示逻辑。
 // 抽到本文件的原因：分类判定、搜索过滤、排序、分页、跨页选择合并都是可断言的纯函数，
 // 与页面耦合后无法单测（本项目测试约定不挂载 SFC）。
-import type { MisplacedPage, PageQualityScore, PrecheckResult } from '../types';
+import type { DuplicatePair, MisplacedPage, PageQualityScore, PrecheckResult } from '../types';
 
 // ─────────── L1 总页数口径 ───────────
 // 与后端 api/src/vault/page-scope.ts 的 PAGE_DIRS 保持一致：两处任何一侧改动都会重新引入
@@ -284,4 +284,41 @@ export function precheckCategoryLines(result: PrecheckResult): string[] {
 export function precheckToastSummary(result: PrecheckResult): string {
   const lines = precheckCategoryLines(result);
   return lines.length > 0 ? `（${lines.join('，')}）` : '';
+}
+
+// ─────────── T06055 预检语义与重复检测防误合并 ───────────
+// 预检 passed 的口径是「没有 error / 不阻断」，不是「没有问题」。
+// 474 条未解析双链仍可能 passed=true；这时弹绿色「通过」会让用户以为完全健康。
+export interface PrecheckDisplay {
+  type: 'success' | 'warning';
+  title: string;
+}
+
+export function precheckDisplay(result: PrecheckResult): PrecheckDisplay {
+  const warnings = result.warnings.length;
+  if (!result.passed) {
+    return {
+      type: 'warning',
+      title: result.errors.length > 0
+        ? `Vault 预检：发现 ${result.errors.length} 个错误`
+        : 'Vault 预检：发现问题',
+    };
+  }
+  if (warnings > 0) {
+    return { type: 'warning', title: `Vault 预检：通过，但有 ${warnings} 个警告` };
+  }
+  return { type: 'success', title: 'Vault 预检：通过' };
+}
+
+/** 从去重原因里读内容重叠（Jaccard）：服务端没有单独字段，原因串是唯一同源展示。 */
+export function duplicateContentOverlap(dup: DuplicatePair): number | null {
+  const matched = /(?:Jaccard|内容重叠)\s*(\d+)%/.exec(dup.reason);
+  return matched ? Number(matched[1]) / 100 : null;
+}
+
+/** 语义相似但内容重叠偏低：不能因为标题像就直接合并，必须先看差异。 */
+export function duplicateNeedsReview(dup: DuplicatePair): boolean {
+  if (dup.matchType !== 'semantic-similar') return false;
+  const overlap = duplicateContentOverlap(dup);
+  return overlap !== null && overlap < 0.6;
 }

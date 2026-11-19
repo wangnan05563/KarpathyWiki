@@ -86,6 +86,10 @@ describe('纯函数：候选判定与命名规范化', () => {
     expect(isRedundantCandidate({ metadata: { wordCount: 0, fileSizeBytes: 10 } } as any)).toMatch(/空/);
     expect(isRedundantCandidate({ path: 'concepts/draft-tmp.md', qualityScore: 80, metadata: { wordCount: 300, fileSizeBytes: 2000 } } as any)).toMatch(/冗余/);
     expect(isRedundantCandidate({ path: 'concepts/foo.md', qualityScore: 80, metadata: { wordCount: 300, fileSizeBytes: 2000 } } as any)).toBeNull();
+    // 业务词 draft / template 不是文件冗余标记，不能进入「永久删除」候选
+    expect(isRedundantCandidate({ path: 'concepts/commercial-draft-disclosure.md', qualityScore: 100, metadata: { wordCount: 376, fileSizeBytes: 13000 } } as any)).toBeNull();
+    expect(isRedundantCandidate({ path: 'concepts/draft-message-reconciliation-file-format.md', qualityScore: 100, metadata: { wordCount: 121, fileSizeBytes: 2100 } } as any)).toBeNull();
+    expect(isRedundantCandidate({ path: 'concepts/html-template-dev-standards.md', qualityScore: 100, metadata: { wordCount: 84, fileSizeBytes: 1400 } } as any)).toBeNull();
   });
 
   it('needsRename 识别空格/大写/下划线/连续连字符', () => {
@@ -95,6 +99,10 @@ describe('纯函数：候选判定与命名规范化', () => {
     expect(needsRename('-leading.md')).toBe(true);
     expect(needsRename('good-name.md')).toBe(false);
     expect(needsRename('中文标题.md')).toBe(false);
+    // 含业务词但不是命名违规：不能被误送进批量重命名
+    expect(needsRename('commercial-draft-disclosure.md')).toBe(false);
+    expect(needsRename('html-template-dev-standards.md')).toBe(false);
+    expect(needsRename('draft-message-reconciliation-file-format.md')).toBe(false);
   });
 
   it('toKebabName 规范化（小写/去空格/去冗余词）', () => {
@@ -102,6 +110,8 @@ describe('纯函数：候选判定与命名规范化', () => {
     expect(toKebabName('Copy of note.md')).toBe('note.md');
     expect(toKebabName('My_File Name.md')).toBe('my-file-name.md');
     expect(toKebabName('  spaced  .md')).toBe('spaced.md');
+    expect(toKebabName('BaseDto.md')).toBe('base-dto.md');
+    expect(toKebabName('MySQL.md')).toBe('my-sql.md');
   });
 
   it('normalizeSuggestedName 取 basename 并强制 kebab .md', () => {
@@ -141,6 +151,8 @@ describe('analyzeVaultForCleanup', () => {
     const grp = result.duplicates.find((g) => g.representativePath === 'entities/bar.md');
     expect(grp).toBeTruthy();
     expect(grp!.paths.sort()).toEqual(['entities/bar-copy.md', 'entities/bar.md'].sort());
+    expect(grp!.needsReview).toBe(false);
+    expect(grp!.lowestSimilarity).toBeGreaterThan(0.9);
     // 重命名：Transformer Model → transformer-model.md，同目录
     const rn = result.renames.find((r) => r.path === 'concepts/Transformer Model.md');
     expect(rn).toBeTruthy();
@@ -168,6 +180,31 @@ describe('analyzeVaultForCleanup', () => {
   it('缺少 apiKey 时 callLlmForAnalysis 抛错（驱动端点 400）', async () => {
     const noKey = { llm: { provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o', apiKeyRef: '', apiKey: '' }, vaultPath: '' } as unknown as AppConfig;
     await expect(callLlmForAnalysis('sys', 'payload', noKey)).rejects.toThrow(/API Key/);
+  });
+
+  it('LLM 越界结论被过滤：只接受候选路径、同组重复与不冲突的重命名', async () => {
+    const outOfBounds = JSON.stringify({
+      // foo.md 存在但不是冗余候选，不能因为 LLM 说它冗余就进入永久删除列表
+      redundant: [{ path: 'concepts/foo.md', reason: 'LLM 编造' }],
+      // 把 foo.md 塞进 bar 的重复组属于跨组混入，不能用于批量合并
+      duplicates: [{
+        representativePath: 'entities/bar.md',
+        paths: ['entities/bar.md', 'entities/bar-copy.md', 'concepts/foo.md'],
+        reason: 'LLM 跨组',
+      }],
+      // Transformer Model 是重命名候选，但 foo.md 已存在，目标冲突不能进入批量重命名
+      renames: [{ path: 'concepts/Transformer Model.md', suggestedName: 'foo.md', reason: '目标已存在' }],
+    });
+    const result = await analyzeVaultForCleanup(makeVault(), config, {
+      llmCall: async () => outOfBounds,
+    });
+    expect(result.redundant.map((r) => r.path)).not.toContain('concepts/foo.md');
+    expect(result.redundant.map((r) => r.path)).toContain('concepts/empty.md');
+    // 跨组重复被剔除后回退到确定性同组结果
+    for (const group of result.duplicates) {
+      expect(group.paths.every((p) => p === 'entities/bar.md' || p === 'entities/bar-copy.md')).toBe(true);
+    }
+    expect(result.renames.map((r) => r.suggestedPath)).not.toContain('concepts/foo.md');
   });
 });
 

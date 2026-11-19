@@ -1436,6 +1436,8 @@ export interface AiAnalysisDuplicateGroup {
   paths: string[];
   reason: string;
   totalWordsInGroup?: number;
+  lowestSimilarity?: number;
+  needsReview?: boolean;
 }
 
 export interface AiAnalysisRenameItem {
