@@ -64,7 +64,8 @@ const pageSize = ref(20);
 // 的最小宽度合计超过卡片内容宽度，Element Plus 会把操作列裁到视口外且不给横向滚动。
 // 这里在窄屏同时收起「创建时间」「最后登录」两列，把两项时间以两行小字并入用户名单元格；
 // 1440 等宽屏仍展示完整 6 列。
-const compactTable = ref(false);
+const COMPACT_TABLE_MQ = '(max-width: 1180px)';
+const compactTable = ref(typeof window !== 'undefined' && window.matchMedia(COMPACT_TABLE_MQ).matches);
 let compactMq: MediaQueryList | null = null;
 
 function syncCompactTable(e: MediaQueryList | MediaQueryListEvent): void {
@@ -399,7 +400,7 @@ const filteredAudit = computed(() =>
 );
 
 onMounted(() => {
-  compactMq = window.matchMedia('(max-width: 1180px)');
+  compactMq = window.matchMedia(COMPACT_TABLE_MQ);
   compactTable.value = compactMq.matches;
   compactMq.addEventListener('change', syncCompactTable);
   loadUsers();
