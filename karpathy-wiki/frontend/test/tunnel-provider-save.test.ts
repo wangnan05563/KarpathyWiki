@@ -142,7 +142,7 @@ describe('A · 切换 Provider 不再隐式落盘', () => {
     const alert = w.find('#tunnel-unsaved');
     expect(alert.exists(), '表单与已保存配置不一致必须说出来').toBe(true);
     expect(alert.text()).toContain('1 项改动尚未保存');
-    expect(alert.text()).toContain('Provider');
+    expect(alert.text()).toContain('服务商');
     w.unmount();
   });
 

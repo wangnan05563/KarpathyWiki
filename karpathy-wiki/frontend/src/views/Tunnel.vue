@@ -139,7 +139,7 @@ const tunnelFormSnapshot = computed(() => ({
   autoStart: formAutoStart.value,
 }));
 const { dirtyFields, isDirty } = useDirtyFields(tunnelSavedSnapshot, tunnelFormSnapshot, {
-  provider: 'Provider',
+  provider: '服务商',
   tunnelMode: '隧道模式',
   authtoken: 'Authtoken',
   localPort: '本地端口',
@@ -425,14 +425,53 @@ function openUrl() {
 }
 
 async function copyUrl() {
-  if (status.value?.publicUrl) {
-    try {
-      await navigator.clipboard.writeText(status.value.publicUrl);
-      ElMessage.success('已复制到剪贴板');
-    } catch {
-      ElMessage.error('复制失败');
+  if (!status.value?.publicUrl) return;
+  const url = status.value.publicUrl;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+    await navigator.clipboard.writeText(url);
+    ElMessage.success('已复制到剪贴板');
+  } catch {
+    // 浏览器禁用剪贴板权限、非安全上下文或无头环境时，clipboard API 会拒绝；
+    // 用隐藏 textarea + execCommand 兜底，避免用户只能手选长地址。
+    const copied = copyWithTextarea(url);
+    if (copied) ElMessage.success('已复制到剪贴板');
+    else {
+      // 连兜底复制也被浏览器拒绝时，至少把地址选中，让用户可以直接按 Ctrl+C。
+      selectPublicUrl();
+      ElMessage.warning('当前环境不允许自动复制，已选中公网地址，请按 Ctrl+C');
     }
   }
+}
+
+function selectPublicUrl(): void {
+  const target = document.querySelector<HTMLElement>('.url-text');
+  if (!target) return;
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+function copyWithTextarea(text: string): boolean {
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.left = '-9999px';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  } finally {
+    document.body.removeChild(textarea);
+  }
+  return copied;
 }
 
 // ===== Named Tunnel 向导方法 =====
@@ -630,7 +669,7 @@ onBeforeUnmount(() => {
     <div class="tunnel-head fade-up">
       <div class="head-text">
         <h2 class="head-title grad-text">内网穿透</h2>
-        <p class="head-tip">将本地知识库服务通过隧道暴露到公网，支持 Cloudflare / Tailscale</p>
+        <p class="head-tip">将本地知识库服务通过隧道暴露到公网，支持 Cloudflare / cpolar / Tailscale</p>
       </div>
     </div>
     <!-- T02721：首载尚无内容时走 StateBlock（与全站首屏一致），不用 v-loading 把整页蒙住 -->
@@ -647,7 +686,7 @@ onBeforeUnmount(() => {
           </el-tag>
         </div>
         <div class="status-item" v-if="status?.provider">
-          <span class="row-label">Provider</span>
+          <span class="row-label">服务商</span>
           <el-tag effect="plain">{{ PROVIDER_LABELS[status.provider] || status.provider }}</el-tag>
         </div>
       </div>
@@ -656,8 +695,8 @@ onBeforeUnmount(() => {
         <div class="url-box">
           <code class="url-text">{{ status.publicUrl }}</code>
           <div class="url-actions">
-            <IconActionButton name="复制" desc="复制公网地址到剪贴板" :icon="CopyDocument" size="small" @click="copyUrl" />
-            <IconActionButton name="打开" desc="在新标签页打开公网地址" :icon="TopRight" size="small" variant="primary" @click="openUrl" />
+            <IconActionButton name="复制" desc="复制公网地址到剪贴板" :icon="CopyDocument" size="small" label="复制" @click="copyUrl" />
+            <IconActionButton name="打开" desc="在新标签页打开公网地址" :icon="TopRight" size="small" variant="primary" label="打开" @click="openUrl" />
           </div>
         </div>
       </div>
@@ -669,8 +708,9 @@ onBeforeUnmount(() => {
             :icon="VideoPlay"
             :loading="starting"
             :disabled="status?.status === 'running'"
+            aria-label="启动隧道"
             @click="startTunnel"
-          />
+          >启动隧道</el-button>
         </span>
         <span class="tunnel-action-wrap" data-tip="停止隧道 - 停止当前穿透隧道，断开公网访问">
           <el-button
@@ -678,8 +718,9 @@ onBeforeUnmount(() => {
             :icon="VideoPause"
             :loading="stopping"
             :disabled="status?.status !== 'running'"
+            aria-label="停止隧道"
             @click="stopTunnel"
-          />
+          >停止隧道</el-button>
         </span>
       </div>
     </div>
@@ -698,9 +739,9 @@ onBeforeUnmount(() => {
           <template v-if="status.lastStartError.source === 'boot'"> · 来自服务启动时的自动尝试</template>
         </div>
         <div class="start-error-actions">
-          <IconActionButton v-if="isAdmin" name="查看前置条件" desc="跳到前置条件自检，逐项看哪一步没满足" :icon="View" size="small" variant="primary" @click="gotoPrereqPanel" />
-          <IconActionButton name="重新启动" desc="再试一次启动隧道" :icon="RefreshRight" size="small" @click="startTunnel" />
-          <IconActionButton name="知道了" desc="这条提示我已经看过，先不再显示" :icon="Close" size="small" @click="dismissStartError" />
+          <IconActionButton v-if="isAdmin" name="查看前置条件" desc="跳到前置条件自检，逐项看哪一步没满足" :icon="View" size="small" variant="primary" label="查看自检" @click="gotoPrereqPanel" />
+          <IconActionButton name="重新启动" desc="再试一次启动隧道" :icon="RefreshRight" size="small" label="重新启动" @click="startTunnel" />
+          <IconActionButton name="知道了" desc="这条提示我已经看过，先不再显示" :icon="Close" size="small" label="知道了" @click="dismissStartError" />
         </div>
       </el-alert>
     </div>
@@ -720,7 +761,7 @@ onBeforeUnmount(() => {
         </span>
         <span class="prereq-meta" v-else>还没有检测</span>
         <span class="prereq-recheck">
-          <IconActionButton name="重新检测" desc="按当前已保存配置重新跑一次前置条件检测" :icon="RefreshRight" size="small" :loading="prereqLoading" @click="runPrereqCheck()" />
+          <IconActionButton name="重新检测" desc="按当前已保存配置重新跑一次前置条件检测" :icon="RefreshRight" size="small" label="重新检测" :loading="prereqLoading" @click="runPrereqCheck()" />
         </span>
       </div>
       <div class="prereq-error" v-if="prereqError">{{ prereqError }}</div>
@@ -784,9 +825,9 @@ onBeforeUnmount(() => {
         <template #title>Tailscale Funnel 需要授权</template>
         <div class="auth-detail">{{ authError.detail }}</div>
         <div class="auth-actions">
-          <IconActionButton name="打开授权" desc="在浏览器中打开 Tailscale Funnel 授权页面" :icon="Link" size="small" variant="primary" @click="openAuthUrl" />
-          <IconActionButton name="重新启动" desc="完成授权后重新启动隧道" :icon="RefreshRight" size="small" @click="startTunnel" />
-          <IconActionButton name="取消" desc="关闭此授权错误提示" :icon="Close" size="small" @click="dismissAuthError" />
+          <IconActionButton name="打开授权" desc="在浏览器中打开 Tailscale Funnel 授权页面" :icon="Link" size="small" variant="primary" label="打开授权" @click="openAuthUrl" />
+          <IconActionButton name="重新启动" desc="完成授权后重新启动隧道" :icon="RefreshRight" size="small" label="重新启动" @click="startTunnel" />
+          <IconActionButton name="取消" desc="关闭此授权错误提示" :icon="Close" size="small" label="取消" @click="dismissAuthError" />
         </div>
       </el-alert>
     </div>
@@ -808,14 +849,14 @@ onBeforeUnmount(() => {
           改动还在这个页面里，点「保存配置」才会写入配置并影响下次启动。{{ runningProviderNote }}
         </div>
         <div class="unsaved-actions">
-          <IconActionButton name="保存配置" desc="把这些改动写入穿透配置（Provider / 隧道模式 / Authtoken / 开机自启）" :icon="Check" size="small" variant="primary" :loading="saving" @click="saveConfig" />
-          <IconActionButton name="放弃修改" desc="丢弃未保存的改动，读回当前已保存的配置" :icon="RefreshRight" size="small" @click="revertForm" />
+          <IconActionButton name="保存配置" desc="把这些改动写入穿透配置（服务商 / 隧道模式 / Authtoken / 开机自启）" :icon="Check" size="small" variant="primary" label="保存配置" :loading="saving" @click="saveConfig" />
+          <IconActionButton name="放弃修改" desc="丢弃未保存的改动，读回当前已保存的配置" :icon="RefreshRight" size="small" label="放弃修改" @click="revertForm" />
         </div>
       </el-alert>
       <div class="config-block">
         <!-- Provider 选择 -->
         <div class="config-row">
-          <label class="row-label" for="tunnel-provider">Provider</label>
+          <label class="row-label" for="tunnel-provider">服务商</label>
           <div class="row-value">
             <el-select id="tunnel-provider" v-model="formProvider" placeholder="选择穿透服务" @change="onProviderChange">
               <el-option label="Cloudflare Tunnel（免注册）" value="cloudflare" />
@@ -862,8 +903,8 @@ onBeforeUnmount(() => {
                 <span>{{ namedDeleteError }}</span>
               </el-alert>
               <div class="named-action-row">
-                <IconActionButton name="重新配置" desc="重新运行 Cloudflare Named 隧道配置向导" :icon="Setting" size="small" variant="primary" @click="openWizard" />
-                <IconActionButton name="删除隧道" desc="删除 Cloudflare 侧隧道资源并清空固定域名配置（域名会失效，需确认）" :icon="Delete" size="small" variant="danger" :loading="deletingTunnel" @click="deleteNamedTunnel" />
+                <IconActionButton name="重新配置" desc="重新运行 Cloudflare Named 隧道配置向导" :icon="Setting" size="small" variant="primary" label="重新配置" @click="openWizard" />
+                <IconActionButton name="删除隧道" desc="删除 Cloudflare 侧隧道资源并清空固定域名配置（域名会失效，需确认）" :icon="Delete" size="small" variant="danger" label="删除隧道" :loading="deletingTunnel" @click="deleteNamedTunnel" />
               </div>
             </div>
             <StateBlock
@@ -873,7 +914,7 @@ onBeforeUnmount(() => {
               empty-desc="三步即可完成：授权登录 → 创建隧道 → 绑定域名，之后地址不会每次重启都变"
             >
               <template #action>
-                <IconActionButton name="配置向导" desc="打开 Cloudflare Named 隧道三步配置向导（授权→创建→绑定域名）" :icon="MagicStick" size="small" variant="primary" @click="openWizard" />
+                <IconActionButton name="配置向导" desc="打开 Cloudflare Named 隧道三步配置向导（授权→创建→绑定域名）" :icon="MagicStick" size="small" variant="primary" label="配置向导" @click="openWizard" />
               </template>
             </StateBlock>
           </div>
@@ -945,7 +986,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="actions">
-        <IconActionButton name="保存配置" desc="持久化穿透配置（Provider / 隧道模式 / Authtoken / 开机自启）" :icon="Check" variant="primary" :loading="saving" @click="saveConfig" />
+        <IconActionButton name="保存配置" desc="持久化穿透配置（服务商 / 隧道模式 / Authtoken / 开机自启）" :icon="Check" variant="primary" label="保存配置" :loading="saving" @click="saveConfig" />
       </div>
     </div>
 
@@ -965,10 +1006,10 @@ onBeforeUnmount(() => {
       <!-- Step 0: 授权登录 -->
       <div class="wizard-step-content" v-if="wizardStep === 0">
         <div class="wizard-desc">
-          点击"开始授权"后，cloudflared 会启动 OAuth 流程。在浏览器中完成 Cloudflare 账号授权后，系统会自动检测 cert.pem 生成并进入下一步。
+          点击「授权登录」后，cloudflared 会启动 OAuth 流程。在浏览器中完成 Cloudflare 账号授权后，系统会自动检测 cert.pem 生成并进入下一步。
         </div>
         <div class="wizard-actions">
-          <IconActionButton name="授权登录" desc="打开 Cloudflare OAuth 授权登录流程" :icon="Key" variant="primary" :loading="loginPolling" @click="startLogin" />
+          <IconActionButton name="授权登录" desc="打开 Cloudflare OAuth 授权登录流程" :icon="Key" variant="primary" label="授权登录" :loading="loginPolling" @click="startLogin" />
         </div>
         <div class="wizard-login-status" v-if="loginResult">
           <el-alert
@@ -1004,7 +1045,7 @@ onBeforeUnmount(() => {
           :disabled="creatingTunnel"
         />
         <div class="wizard-actions">
-          <IconActionButton name="创建隧道" desc="创建命名隧道并生成 credentials 文件" :icon="CirclePlus" variant="primary" :loading="creatingTunnel" @click="createTunnel" />
+          <IconActionButton name="创建隧道" desc="创建命名隧道并生成 credentials 文件" :icon="CirclePlus" variant="primary" label="创建隧道" :loading="creatingTunnel" @click="createTunnel" />
         </div>
       </div>
 
@@ -1019,7 +1060,7 @@ onBeforeUnmount(() => {
           :disabled="routingDns"
         />
         <div class="wizard-actions">
-          <IconActionButton name="配置DNS" desc="为固定域名配置 Cloudflare DNS 解析并切换到 Named 模式" :icon="Connection" variant="primary" :loading="routingDns" @click="routeDns" />
+          <IconActionButton name="配置DNS" desc="为固定域名配置 Cloudflare DNS 解析并切换到 Named 模式" :icon="Connection" variant="primary" label="配置 DNS" :loading="routingDns" @click="routeDns" />
         </div>
       </div>
     </AppModal>
@@ -1028,7 +1069,7 @@ onBeforeUnmount(() => {
     <div class="glass-card">
       <h2 class="card-title">使用说明</h2>
       <ol class="usage-list">
-        <li>选择 Provider：
+        <li>选择服务商：
           <ul>
             <li><b>Cloudflare</b>：免注册即用，Quick 模式开箱即用，Named 模式支持固定域名</li>
             <li><b>cpolar</b>：国内推荐，需注册获取 authtoken</li>
