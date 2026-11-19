@@ -138,13 +138,16 @@ describe('U2 编辑守卫（T02935：提权不得被停用守卫误拦）', () =
     expect(editGuard(normal, { role: 'admin', enabled: false }, onlyOne).blocked).toBe(false);
   });
 
-  it('接线守护：submitEdit 与弹窗开关都用 editGuard，不再用 disableGuard 判角色变更', () => {
+  it('接线守护：submitEdit 用 editGuard 判角色变更；弹窗开关用 disableGuard 判实际启用态', () => {
     const src = readFileSync(resolve(__dirname, '../src/views/Users.vue'), 'utf8');
     const submit = src.slice(src.indexOf('async function submitEdit'), src.indexOf('// ===== U1 + U2：删除'));
     expect(submit).toContain('editGuard(');
     expect(submit).not.toContain('disableGuard(');
     const switchGuard = src.slice(src.indexOf('const editEnableGuard'), src.indexOf('async function submitEdit'));
-    expect(switchGuard).toContain('editGuard(');
+    // 用户页 UI 巡检回归：开关一开始不能按「拟提交 enabled=false」算守卫，否则当前登录管理员
+    // 初始看起来可点、点下去才被锁成 disabled 且无法点回；必须按账户实际启用态走 disableGuard。
+    expect(switchGuard).toContain('disableGuard(');
+    expect(switchGuard).not.toContain('editGuard(');
   });
 });
 

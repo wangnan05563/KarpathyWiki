@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Check, Close, Edit, Delete, Search, Refresh } from '@element-plus/icons-vue';
 import AppModal from '../components/AppModal.vue';
@@ -59,6 +59,17 @@ const protectCtx = computed(() => ({
 const query = ref(defaultUserTableQuery());
 const pageNum = ref(1);
 const pageSize = ref(20);
+
+// 窄屏表格取舍：1024/900 下 6 列（用户名/角色/状态/创建时间/最后登录/操作）
+// 的最小宽度合计超过卡片内容宽度，Element Plus 会把操作列裁到视口外且不给横向滚动。
+// 这里在窄屏同时收起「创建时间」「最后登录」两列，把两项时间以两行小字并入用户名单元格；
+// 1440 等宽屏仍展示完整 6 列。
+const compactTable = ref(false);
+let compactMq: MediaQueryList | null = null;
+
+function syncCompactTable(e: MediaQueryList | MediaQueryListEvent): void {
+  compactTable.value = e.matches;
+}
 
 const searchedUsers = computed(() => filterUsers(users.value, query.value.keyword));
 const sortedUsers = computed(() => sortUsers(searchedUsers.value, query.value.sortProp, query.value.sortOrder));
@@ -206,7 +217,11 @@ function startEdit(user: UserInfo) {
 const editEnableGuard = computed(() => {
   const target = editingUser.value;
   if (!target) return { blocked: false, reason: '' };
-  return editGuard(target, { role: editForm.value.role, enabled: editForm.value.enabled }, protectCtx.value);
+  // 开关禁用的判据是「从当前启用态点下去会不会把人锁在系统外」，不能用表单里的
+  // 拟提交状态——否则当前登录管理员初始是 enabled=true，开关看起来可点，点下去
+  // 才变成禁用且无法再点回来。停用守卫与表格开关保持同一口径。
+  if (!target.enabled) return { blocked: false, reason: '启用该账户，恢复其登录能力' };
+  return disableGuard(target, protectCtx.value);
 });
 
 async function submitEdit() {
@@ -383,7 +398,16 @@ const filteredAudit = computed(() =>
   ),
 );
 
-onMounted(loadUsers);
+onMounted(() => {
+  compactMq = window.matchMedia('(max-width: 1180px)');
+  compactTable.value = compactMq.matches;
+  compactMq.addEventListener('change', syncCompactTable);
+  loadUsers();
+});
+
+onBeforeUnmount(() => {
+  compactMq?.removeEventListener('change', syncCompactTable);
+});
 </script>
 
 <template>
@@ -500,9 +524,22 @@ onMounted(loadUsers);
         >
           <el-table-column prop="username" label="用户名" min-width="160" sortable="custom" show-overflow-tooltip>
             <template #default="{ row }">
-              <span class="user-name">{{ row.username }}</span>
-              <el-tag v-if="row.id === authStore.user?.id" size="small" effect="plain" class="row-tag">当前登录</el-tag>
-              <el-tag v-else-if="SEED_ACCOUNT_NAMES.includes(row.username)" size="small" type="warning" effect="plain" class="row-tag">出厂账号</el-tag>
+              <div class="user-cell">
+                <div class="user-name-line">
+                  <span class="user-name">{{ row.username }}</span>
+                  <el-tag v-if="row.id === authStore.user?.id" size="small" effect="plain" class="row-tag">当前登录</el-tag>
+                  <el-tag v-else-if="SEED_ACCOUNT_NAMES.includes(row.username)" size="small" type="warning" effect="plain" class="row-tag">出厂账号</el-tag>
+                </div>
+                <!-- 窄屏收起两个时间列，把创建/最后登录分两行放在用户名下方，信息不丢但操作列不再被挤出视口 -->
+                <div
+                  v-if="compactTable"
+                  class="user-meta"
+                  :title="`创建：${timeTitle(row.createdAt)} · 最后登录：${row.lastLoginAt ? timeTitle(row.lastLoginAt) : '从未登录'}`"
+                >
+                  <span>创建 {{ timeText(row.createdAt) }}</span>
+                  <span>最后登录 {{ row.lastLoginAt ? timeText(row.lastLoginAt) : '从未登录' }}</span>
+                </div>
+              </div>
             </template>
           </el-table-column>
           <el-table-column prop="role" label="角色" width="120" sortable="custom">
@@ -523,14 +560,14 @@ onMounted(loadUsers);
               />
             </template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" min-width="140" sortable="custom">
+          <el-table-column v-if="!compactTable" prop="createdAt" label="创建时间" min-width="140" sortable="custom">
             <template #default="{ row }">
               <el-tooltip :content="timeTitle(row.createdAt)" placement="top">
                 <span class="td-date">{{ timeText(row.createdAt) }}</span>
               </el-tooltip>
             </template>
           </el-table-column>
-          <el-table-column prop="lastLoginAt" label="最后登录" min-width="140" sortable="custom">
+          <el-table-column v-if="!compactTable" prop="lastLoginAt" label="最后登录" min-width="140" sortable="custom">
             <template #default="{ row }">
               <el-tooltip :content="timeTitle(row.lastLoginAt)" placement="top">
                 <span class="td-date">{{ row.lastLoginAt ? timeText(row.lastLoginAt) : '从未登录' }}</span>
@@ -634,6 +671,7 @@ onMounted(loadUsers);
             :disabled="editEnableGuard.blocked"
             :title="editEnableGuard.reason"
           />
+          <span v-if="editEnableGuard.blocked" class="field-hint guard-hint">{{ editEnableGuard.reason }}</span>
         </div>
         <div class="form-field">
           <label for="edit-password">新密码（留空表示不修改）</label>
@@ -949,13 +987,42 @@ onMounted(loadUsers);
   font-size: 13px;
 }
 
+.user-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.user-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .user-name {
   font-family: var(--font-mono);
   color: var(--text-bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .row-tag {
-  margin-left: 6px;
+  flex: none;
+  margin-left: 0;
+}
+
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 .table-empty {
@@ -1013,6 +1080,10 @@ onMounted(loadUsers);
 
 .field-error-text {
   font-size: 11px;
+  color: var(--pink-readable, var(--neon-magenta));
+}
+
+.guard-hint {
   color: var(--pink-readable, var(--neon-magenta));
 }
 

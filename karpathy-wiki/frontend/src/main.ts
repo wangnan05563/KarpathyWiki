@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import ElementPlus from 'element-plus';
+import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import 'element-plus/dist/index.css';
 import App from './App.vue';
 import TipPlugin, { vTip } from './directives/tip';
@@ -18,7 +19,7 @@ import './styles/modal.css';
 
 const app = createApp(App);
 app.use(createPinia());
-app.use(ElementPlus);
+app.use(ElementPlus, { locale: zhCn });
 app.use(TipPlugin); // 全局按钮悬浮提示（统一 tooltip）
 app.directive('tip', vTip); // 可选：v-tip="'说明'" 等价于写入 data-tip
 app.mount('#app');
