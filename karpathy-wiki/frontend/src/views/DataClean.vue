@@ -1139,14 +1139,25 @@ onMounted(() => loadPages());
 
       <div v-if="pages.length > 0 && sortedPages.length > 0" class="table-foot">
         <span class="page-total">共 {{ sortedPages.length }} 个页面</span>
-        <el-pagination
-          v-model:current-page="pageNum"
-          v-model:page-size="pageSize"
-          :page-sizes="PAGE_SIZE_OPTIONS"
-          :total="sortedPages.length"
-          layout="sizes, prev, pager, next, jumper"
-          background
-        />
+        <div class="foot-right">
+          <span class="page-size-label">每页</span>
+          <el-select
+            v-model="pageSize"
+            size="small"
+            class="page-size-select"
+            aria-label="每页显示条数"
+            @change="pageNum = 1"
+          >
+            <el-option v-for="size in PAGE_SIZE_OPTIONS" :key="size" :label="`${size} 条`" :value="size" />
+          </el-select>
+          <el-pagination
+            v-model:current-page="pageNum"
+            :page-size="pageSize"
+            :total="sortedPages.length"
+            layout="prev, pager, next"
+            background
+          />
+        </div>
       </div>
       
       <!-- 疑似重复对（含合并操作 + 差异对比） -->
@@ -1678,6 +1689,23 @@ onMounted(() => loadPages());
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-dim);
+}
+
+.foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.page-size-label {
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.page-size-select {
+  width: 88px;
 }
 
 .table-empty {
@@ -2474,14 +2502,20 @@ onMounted(() => loadPages());
     color: var(--el-color-danger);
   }
 
+  .table-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .table-foot .foot-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
   .table-foot :deep(.el-pagination) {
     flex-wrap: wrap;
     justify-content: center;
     row-gap: 8px;
-  }
-
-  .table-foot :deep(.el-pagination__jump) {
-    display: none;
   }
 }
 </style>
