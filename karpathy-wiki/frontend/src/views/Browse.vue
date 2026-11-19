@@ -250,6 +250,40 @@ const calendarGroups = computed(() => {
     .map(([date, pages]) => ({ date, pages }));
 });
 
+const calendarTotalPages = computed(() =>
+  calendarGroups.value.reduce((n, group) => n + group.pages.length, 0),
+);
+
+// 日历分组默认只展开最新一天，其余折叠——知识库页面多时避免首屏被 2 万像素长列表淹没。
+// 初始折叠态只在首次拿到分组数据时计算一遍，之后用户的展开/收起选择不会被刷新覆盖。
+const collapsedCalendarDates = ref<Set<string>>(new Set());
+let calendarCollapseInitialized = false;
+
+watch(
+  calendarGroups,
+  (groups) => {
+    if (calendarCollapseInitialized || groups.length === 0) return;
+    collapsedCalendarDates.value = new Set(groups.slice(1).map((group) => group.date));
+    calendarCollapseInitialized = true;
+  },
+  { immediate: true },
+);
+
+function toggleCalendarDate(date: string): void {
+  const next = new Set(collapsedCalendarDates.value);
+  if (next.has(date)) next.delete(date);
+  else next.add(date);
+  collapsedCalendarDates.value = next;
+}
+
+function expandAllCalendar(): void {
+  collapsedCalendarDates.value = new Set();
+}
+
+function collapseAllCalendar(): void {
+  collapsedCalendarDates.value = new Set(calendarGroups.value.map((group) => group.date));
+}
+
 async function loadAllPages() {
   pagesLoading.value = true;
   try {
@@ -2166,13 +2200,14 @@ onMounted(async () => {
       <div v-else class="browse-body">
         <!-- 左侧目录树 + 搜索（T00268：可拖拽宽度 + 收起/展开） -->
         <div
-          class="tree-panel"
+          class="tree-panel knowledge-panel"
           :class="{
             'view-expanded': knowledgeView !== 'tree',
+            'search-expanded': showSearchResults,
             collapsed: treeCollapsed,
             'tree-dragging': treeDragging,
           }"
-          :style="knowledgeView === 'tree' && !treeCollapsed ? { width: treeWidth + 'px' } : undefined"
+          :style="knowledgeView === 'tree' && !treeCollapsed && !showSearchResults ? { width: treeWidth + 'px' } : undefined"
         >
           <!-- T00300：收起按钮移入 search-row 筛选条件后同行，移除独立 tree-toolbar 行 -->
           <div class="search-box">
@@ -2257,23 +2292,7 @@ onMounted(async () => {
                   </div>
                 </div>
               </el-popover>
-              <!-- T02915：生效筛选 chip 行——popover 收起后仍能看出在筛什么，单个 × 清除 -->
-              <div v-if="activeFilters.length" class="filter-chips" role="list" aria-label="生效中的筛选条件">
-                <span v-for="f in activeFilters" :key="f.key" class="filter-chip" role="listitem">
-                  <span class="filter-chip-field">{{ f.field }}</span>
-                  <span class="filter-chip-value">{{ f.option }}</span>
-                  <button
-                    type="button"
-                    class="filter-chip-clear"
-                    :aria-label="`清除筛选条件：${f.field}`"
-                    data-tip="清除该筛选条件"
-                    @click="removeFilter(f.key)"
-                  >
-                    <el-icon><Close /></el-icon>
-                  </button>
-                </span>
-                <button type="button" class="filter-chip-clear-all" data-tip="清除全部筛选条件" @click="clearAllFilters">清除全部</button>
-              </div>
+              <!-- T02915：生效筛选 chip 行移出 search-row 独立成行——放在弹性搜索行内会把输入框挤到 0 宽，chip 还会被纵向压扁 -->
               <!-- T00300：文档树栏收起按钮移到筛选条件后同行（仅 tree 视图显示） -->
               <button
                 v-if="knowledgeView === 'tree'"
@@ -2285,6 +2304,22 @@ onMounted(async () => {
               >
                 <el-icon><ArrowLeft /></el-icon>
               </button>
+            </div>
+            <div v-if="activeFilters.length" class="filter-chips" role="list" aria-label="生效中的筛选条件">
+              <span v-for="f in activeFilters" :key="f.key" class="filter-chip" role="listitem">
+                <span class="filter-chip-field">{{ f.field }}</span>
+                <span class="filter-chip-value">{{ f.option }}</span>
+                <button
+                  type="button"
+                  class="filter-chip-clear"
+                  :aria-label="`清除筛选条件：${f.field}`"
+                  data-tip="清除该筛选条件"
+                  @click="removeFilter(f.key)"
+                >
+                  <el-icon><Close /></el-icon>
+                </button>
+              </span>
+              <button type="button" class="filter-chip-clear-all" data-tip="清除全部筛选条件" @click="clearAllFilters">清除全部</button>
             </div>
             <!-- FR-11 视图模式切换器（AC-11-1, AC-11-7） -->
             <div class="view-switcher">
@@ -2354,6 +2389,7 @@ onMounted(async () => {
           <template v-else-if="knowledgeView === 'tree'">
             <el-tree
               ref="treeRef"
+              class="tree-scroll"
               :data="treeData"
               :props="treeProps"
               node-key="path"
@@ -2542,46 +2578,65 @@ onMounted(async () => {
                 <el-button class="neon-btn" size="small" @click="knowledgeView = 'tree'">改用目录视图浏览</el-button>
               </template>
             </StateBlock>
-            <div v-else class="calendar-list">
-              <div
-                v-for="group in calendarGroups"
-                :key="group.date"
-                class="calendar-group"
-              >
-                <div class="calendar-date">
-                  <span class="date-icon">◢</span>
-                  <span class="date-text">{{ group.date }}</span>
-                  <span class="date-count">{{ group.pages.length }} 个页面</span>
-                </div>
+            <template v-else>
+              <div class="calendar-toolbar">
+                <span class="calendar-toolbar-sum">{{ calendarGroups.length }} 个日期 · {{ calendarTotalPages }} 个页面</span>
+                <span class="calendar-toolbar-actions">
+                  <button type="button" class="calendar-switch-btn" @click="expandAllCalendar">全部展开</button>
+                  <button type="button" class="calendar-switch-btn" @click="collapseAllCalendar">全部收起</button>
+                </span>
+              </div>
+              <div class="calendar-list">
                 <div
-                  v-for="p in group.pages"
-                  :key="p.path"
-                  class="calendar-card hover-glow"
-                  :class="{ active: currentNode === p.path }"
-                  @click="handlePageClick(p)"
+                  v-for="group in calendarGroups"
+                  :key="group.date"
+                  class="calendar-group"
                 >
-                  <div class="calendar-card-title">
-                    <span
-                      class="status-dot"
-                      :class="statusClass(p.knowledge_status)"
-                      :title="statusTitle(p.knowledge_status, p.frontmatter)"
-                    ></span>
-                    {{ p.frontmatter.title || p.name }}
+                  <div
+                    class="calendar-date"
+                    role="button"
+                    tabindex="0"
+                    :aria-expanded="!collapsedCalendarDates.has(group.date)"
+                    @click="toggleCalendarDate(group.date)"
+                    @keydown.enter.prevent="toggleCalendarDate(group.date)"
+                    @keydown.space.prevent="toggleCalendarDate(group.date)"
+                  >
+                    <span class="date-icon" aria-hidden="true">{{ collapsedCalendarDates.has(group.date) ? '▸' : '▾' }}</span>
+                    <span class="date-text">{{ group.date }}</span>
+                    <span class="date-count">{{ group.pages.length }} 个页面</span>
                   </div>
-                  <div class="calendar-card-path">{{ p.path }}</div>
-                  <div class="calendar-card-actions">
-                    <el-button
-                      size="small"
-                      text
-                      type="primary"
-                      data-tip="下载此页面为 Markdown 文件"
-                      :disabled="downloadingPage"
-                      @click.stop="downloadPage(p)"
-                    >下载</el-button>
-                  </div>
+                  <template v-if="!collapsedCalendarDates.has(group.date)">
+                    <div
+                      v-for="p in group.pages"
+                      :key="p.path"
+                      class="calendar-card hover-glow"
+                      :class="{ active: currentNode === p.path }"
+                      @click="handlePageClick(p)"
+                    >
+                      <div class="calendar-card-title">
+                        <span
+                          class="status-dot"
+                          :class="statusClass(p.knowledge_status)"
+                          :title="statusTitle(p.knowledge_status, p.frontmatter)"
+                        ></span>
+                        {{ p.frontmatter.title || p.name }}
+                      </div>
+                      <div class="calendar-card-path">{{ p.path }}</div>
+                      <div class="calendar-card-actions">
+                        <el-button
+                          size="small"
+                          text
+                          type="primary"
+                          data-tip="下载此页面为 Markdown 文件"
+                          :disabled="downloadingPage"
+                          @click.stop="downloadPage(p)"
+                        >下载</el-button>
+                      </div>
+                    </div>
+                  </template>
                 </div>
               </div>
-            </div>
+            </template>
           </template>
           <!-- T00268：拖拽手柄——右边缘竖条，拖拽调整树栏宽度（仅 tree 视图且未收起） -->
           <div
@@ -2621,6 +2676,7 @@ onMounted(async () => {
               <!-- T00296：下载/编辑/退出全屏改为简洁可交互图标按钮（文字移入悬浮提示） -->
               <el-button
                 v-if="!editing"
+                class="doc-icon-btn"
                 size="small"
                 :icon="Download"
                 data-tip="下载当前页面为 Markdown 文件"
@@ -2629,6 +2685,7 @@ onMounted(async () => {
               ></el-button>
               <el-button
                 v-if="isAdmin && mode === 'knowledge' && activeTab?.path && !editing"
+                class="doc-icon-btn"
                 size="small"
                 :icon="Refresh"
                 :loading="reindexingPage"
@@ -2916,6 +2973,27 @@ onMounted(async () => {
   transition: width 250ms ease;
 }
 
+/* 知识浏览页左栏：搜索/视图切换固定，长目录、搜索结果、看板、日历各自在内部滚动，
+   避免整栏滚动时搜索入口和视图切换器一起滚出视口 */
+.tree-panel.knowledge-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 搜索/筛选生效时左栏扩展到一半宽度，给结果标题、路径和摘要留出可读空间 */
+.tree-panel.search-expanded {
+  width: auto;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* 加载/空态直接占满左栏剩余高度，避免被固定搜索区挤成一条 */
+.tree-panel.knowledge-panel > .state-block {
+  flex: 1;
+  min-height: 0;
+}
+
 /* T00300：收起按钮移入 search-row 与筛选条件同行——靠右对齐，与三点图标视觉一致 */
 .tree-collapse-btn {
   flex-shrink: 0;
@@ -2942,6 +3020,7 @@ onMounted(async () => {
 .tree-panel.collapsed {
   width: 0;
   min-width: 0;
+  flex: 0 0 0;
   padding: 0;
   border: 0;
   overflow: hidden;
@@ -3002,6 +3081,7 @@ onMounted(async () => {
 }
 
 .search-box {
+  flex-shrink: 0;
   margin-bottom: 12px;
 }
 
@@ -3084,13 +3164,15 @@ onMounted(async () => {
   letter-spacing: 1px;
 }
 
-/* T02915：生效筛选 chip 行——挂在筛选按钮外，popover 收起后仍可见 */
+/* 生效筛选 chip 行——独立成行放在搜索行下方，避免把搜索框挤成 0 宽 */
 .filter-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 2px 2px 0;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0 2px;
 }
 
 .filter-chip {
@@ -3153,22 +3235,37 @@ onMounted(async () => {
   color: var(--accent-readable, var(--neon-cyan));
 }
 
-/* FR-11 视图切换器 */
+/* FR-11 视图切换器：四等分铺满左栏，窄到 200px 时也不会把「日历」裁出面板 */
 .view-switcher {
   margin-top: 10px;
   display: flex;
   justify-content: center;
 }
 
-.view-switcher :deep(.el-radio-button__inner) {
-  padding: 6px 14px;
+.view-switcher :deep(.el-radio-group) {
+  display: flex;
+  width: 100%;
 }
 
-/* FR-11 看板视图 */
+.view-switcher :deep(.el-radio-button) {
+  flex: 1;
+}
+
+.view-switcher :deep(.el-radio-button__inner) {
+  width: 100%;
+  padding: 6px 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* FR-11 看板视图：滚动容器占满左栏剩余高度，横向滚动条始终停在可视区底部 */
 .kanban-scroll {
+  flex: 1;
+  min-height: 0;
   display: flex;
+  align-items: flex-start;
   gap: 12px;
-  overflow-x: auto;
+  overflow: auto;
   padding-bottom: 8px;
   /* 横向滚动条主题适配 */
   scrollbar-width: thin;
@@ -3279,8 +3376,51 @@ onMounted(async () => {
   justify-content: flex-end;
 }
 
-/* FR-11 日历视图 */
+/* FR-11 日历视图：工具栏固定，日期分组在下方独立滚动 */
+.calendar-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: var(--text-soft);
+  font-size: 11px;
+}
+
+.calendar-toolbar-sum {
+  font-family: var(--font-mono);
+  letter-spacing: 0.5px;
+}
+
+.calendar-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.calendar-switch-btn {
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text-soft);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.calendar-switch-btn:hover {
+  color: var(--text-bright);
+  background: var(--accent-purple-a12);
+}
+
 .calendar-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3303,6 +3443,13 @@ onMounted(async () => {
   font-weight: 600;
   color: var(--text-bright);
   font-family: var(--font-mono);
+  cursor: pointer;
+  user-select: none;
+}
+
+.calendar-date:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-cyan-a15);
 }
 
 .date-icon {
@@ -3384,6 +3531,10 @@ onMounted(async () => {
 }
 
 .search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3483,6 +3634,14 @@ onMounted(async () => {
   overflow: hidden;
 }
 
+/* 目录树本体在知识左栏内独立滚动，搜索框和视图切换器保持固定 */
+.tree-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
 /* T00291：文件节点改为纵向结构——第一行节点信息，第二行章节树 */
 .tree-node {
   display: flex;
@@ -3518,6 +3677,10 @@ onMounted(async () => {
 
 /* T00299：章节视图——按文件分组的章节树列表 */
 .toc-file-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3600,6 +3763,13 @@ onMounted(async () => {
   background: var(--bg-scene);
   border: 1px solid var(--accent-readable);
   border-radius: var(--radius-card);
+}
+
+/* Tab 行操作按钮：图标按钮收紧到 28px，把窄屏下更多宽度留给 Tab */
+.doc-icon-btn {
+  width: 28px;
+  min-width: 28px;
+  padding: 0;
 }
 
 /* T02476（PRD X2/X8）：加载态与空态统一交给 StateBlock，这里只负责在内容区里居中撑满 */

@@ -30,6 +30,16 @@ const emit = defineEmits<{
 let dragPath: string | null = null;
 const dragOverPath = ref<string | null>(null);
 
+// 键盘操作：Tab 采用 roving tabindex，只有活动 Tab 能 Tab 进入；
+// 其余 Tab 通过左右方向键 / Home / End 移动焦点，再按 Enter / Space 激活。
+const tabsScrollRef = ref<HTMLElement | null>(null);
+
+function focusSiblingTab(index: number): void {
+  const items = tabsScrollRef.value?.querySelectorAll<HTMLElement>('.doc-tab');
+  if (!items?.length) return;
+  items[(index + items.length) % items.length]?.focus();
+}
+
 function onDragStart(e: DragEvent, path: string): void {
   dragPath = path;
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
@@ -124,27 +134,45 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="doc-tabbar">
-    <div
-      v-for="tab in tabs"
-      :key="tab.path"
-      class="doc-tab"
-      :class="{ active: tab.path === activePath, pinned: tab.pinned, 'drag-over': dragOverPath === tab.path }"
-      :draggable="!tab.pinned"
-      @click="handleClick(tab)"
-      @contextmenu.prevent="handleContextMenu($event, tab)"
-      @dragstart="onDragStart($event, tab.path)"
-      @dragover="onDragOver($event, tab.path)"
-      @drop="onDrop($event, tab.path)"
-      @dragend="onDragEnd"
-    >
-      <el-icon v-if="tab.pinned" class="tab-pin" :size="12"><Paperclip /></el-icon>
-      <span class="tab-name" :title="tab.path">{{ tab.name }}</span>
-      <el-icon
-        class="tab-close"
-        :size="12"
-        data-tip="关闭此文档 Tab"
-        @click.stop="handleCloseTab(tab)"
-      ><Close /></el-icon>
+    <!-- T00269：Tab 与右侧操作区分层——Tab 单独滚动，操作按钮始终钉在右缘。
+         之前所有子项同处一个横向滚动容器，窄屏下操作区被 Tab 顶出可视区且无法触达。 -->
+    <div ref="tabsScrollRef" class="doc-tabs-scroll" role="tablist" aria-label="已打开文档">
+      <div
+        v-for="(tab, index) in tabs"
+        :key="tab.path"
+        class="doc-tab"
+        :class="{ active: tab.path === activePath, pinned: tab.pinned, 'drag-over': dragOverPath === tab.path }"
+        role="tab"
+        :aria-label="tab.name"
+        :aria-selected="tab.path === activePath"
+        :tabindex="tab.path === activePath ? 0 : -1"
+        :draggable="!tab.pinned"
+        @click="handleClick(tab)"
+        @keydown.enter.prevent="handleClick(tab)"
+        @keydown.space.prevent="handleClick(tab)"
+        @keydown.left.prevent="focusSiblingTab(index - 1)"
+        @keydown.right.prevent="focusSiblingTab(index + 1)"
+        @keydown.home.prevent="focusSiblingTab(0)"
+        @keydown.end.prevent="focusSiblingTab(tabs.length - 1)"
+        @contextmenu.prevent="handleContextMenu($event, tab)"
+        @dragstart="onDragStart($event, tab.path)"
+        @dragover="onDragOver($event, tab.path)"
+        @drop="onDrop($event, tab.path)"
+        @dragend="onDragEnd"
+      >
+        <el-icon v-if="tab.pinned" class="tab-pin" :size="12"><Paperclip /></el-icon>
+        <span class="tab-name" :title="tab.path">{{ tab.name }}</span>
+        <button
+          type="button"
+          class="tab-close"
+          :aria-label="`关闭 ${tab.name}`"
+          title="关闭此文档 Tab"
+          data-tip="关闭此文档 Tab"
+          @click.stop="handleCloseTab(tab)"
+        >
+          <el-icon :size="12"><Close /></el-icon>
+        </button>
+      </div>
     </div>
     <!-- T00269：Tab 行右侧操作区（下载/编辑等按钮），由父组件经 slot 注入，靠右对齐 -->
     <div class="doc-actions-slot">
@@ -172,14 +200,29 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Tab 栏：水平排列，横向溢出可滚动 */
+/* Tab 栏：Tab 区单独横向滚动，操作区固定在右缘；吸顶避免长文阅读时操作入口滚出视口 */
 .doc-tabbar {
   display: flex;
-  gap: 6px;
-  overflow-x: auto;
+  align-items: flex-start;
+  gap: 8px;
   padding: 4px 2px 10px;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--purple-readable);
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg-scene);
+}
+
+/* Tab 滚动区：只让标签滚动，不把右侧下载/编辑等操作按钮顶出可视区 */
+.doc-tabs-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
   scrollbar-width: thin;
 }
 
@@ -204,6 +247,12 @@ onBeforeUnmount(() => {
 .doc-tab:hover {
   background: var(--accent-purple-a12);
   border-color: var(--purple-readable, var(--neon-purple));
+}
+
+/* 键盘可达：Tab 获焦时给出与悬停一致的轮廓反馈 */
+.doc-tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--accent-cyan-a15);
 }
 
 /* 激活态：主题高亮 */
@@ -233,15 +282,28 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* 关闭按钮：hover 才明显，避免误触 */
+/* 关闭按钮：原生 button 重置为图标按钮，hover 才明显，避免误触 */
 .tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--text-soft);
   border-radius: 4px;
-  padding: 1px;
+  cursor: pointer;
+  line-height: 1;
 }
 .tab-close:hover {
   color: var(--pink-readable, var(--neon-magenta));
   background: var(--accent-pink-a20);
+}
+.tab-close:focus-visible {
+  outline: 2px solid var(--text-soft);
+  outline-offset: 0;
 }
 
 /* T00269：Tab 行右侧操作区——margin-left:auto 靠右对齐，不随 Tab 滚动 */
