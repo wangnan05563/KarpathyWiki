@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useTheme, type ThemeName } from '../composables/useTheme';
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), {
@@ -9,6 +9,15 @@ const props = withDefaults(defineProps<{ embedded?: boolean }>(), {
 const { currentTheme, themes, setTheme } = useTheme();
 const open = ref(false);
 const panelRef = ref<HTMLDivElement | null>(null);
+/** 主题列表滚动容器：当前主题可能在 8 个选项的后半段，必须主动滚到可视区。 */
+const listRef = ref<HTMLDivElement | null>(null);
+
+/** 让当前主题在列表内可见；只在容器内滚动，不把整页/配置面板带偏。 */
+function revealCurrentTheme(): void {
+  const selected = listRef.value?.querySelector<HTMLElement>('.theme-item.selected');
+  if (!selected) return;
+  selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
 
 // 缓存当前主题信息，避免模板中重复 themes.find 调用导致的多次遍历
 const currentThemeInfo = computed(() =>
@@ -50,7 +59,12 @@ function handleClickOutside(e: MouseEvent) {
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside);
+  // 配置中心 embedded 模式下列表有 max-height，当前主题常在第 7/8 项；
+  // 不滚动的话用户看到的一屏里没有任何选中标记，会误判成「没有选中主题」。
+  nextTick(revealCurrentTheme);
 });
+
+watch(currentTheme, () => nextTick(revealCurrentTheme));
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside);
@@ -79,9 +93,9 @@ onBeforeUnmount(() => {
       <div v-if="open || props.embedded" class="panel glass-card">
         <div class="panel-header">
           <span class="panel-title">{{ panelTitle }}</span>
-          <span class="panel-sub">{{ themes.length }} styles</span>
+          <span class="panel-sub" :title="`当前主题：${currentLabel}`">当前：{{ currentLabel }}</span>
         </div>
-        <div class="theme-list">
+        <div ref="listRef" class="theme-list">
           <button
             v-for="theme in themes"
             :key="theme.key"
@@ -229,6 +243,10 @@ onBeforeUnmount(() => {
   font-size: 10px;
   color: var(--text-dim);
   letter-spacing: 1px;
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Theme list */

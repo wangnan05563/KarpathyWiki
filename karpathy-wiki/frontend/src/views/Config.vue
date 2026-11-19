@@ -64,7 +64,7 @@ import {
   type ConfigTabName,
 } from '../utils/configTabs';
 // T02467（PRD §10 C1）：字段生效徽标与「待重启清单」，数据源为 GET /api/config/effects
-import { badgeFor, indexEffectItems, EFFECT_BADGES, type ConfigEffectItem, type EffectBadge } from '../utils/configEffects';
+import { badgeFor, indexEffectItems, EFFECT_LEGEND_GROUPS, type ConfigEffectItem } from '../utils/configEffects';
 import {
   loadPendingRestart,
   mergePendingRestart,
@@ -164,8 +164,8 @@ function onLockedTab(tab: ConfigTabMeta): void {
 const effectItems = ref<ConfigEffectItem[]>([]);
 const effectIndex = computed(() => indexEffectItems(effectItems.value));
 const effectsReady = computed(() => effectItems.value.length > 0);
-// 图例：整页只解释一次三种标签含义，字段旁保持短词（不重复长句）。
-const effectLegend: EffectBadge[] = [EFFECT_BADGES.ui_instant, EFFECT_BADGES.file_reload, EFFECT_BADGES.ui_restart];
+// 图例：整页只解释一次标签含义；按「本页保存 / 改 config.json」分组（configEffects 单一来源）。
+const effectLegend = EFFECT_LEGEND_GROUPS;
 function uiBadge(key: string) {
   return badgeFor(effectIndex.value.get(key), 'ui');
 }
@@ -1945,12 +1945,12 @@ const { dirtyFields: configTabDirtyFields } = useDirtyFields(
 
 // 保存运行参数
 async function saveBudget() {
-  if (!Number.isInteger(budgetForm.value.maxSteps) || budgetForm.value.maxSteps < 1) {
-    ElMessage.warning('最大步数必须为正整数');
+  if (!Number.isInteger(budgetForm.value.maxSteps) || budgetForm.value.maxSteps < 1 || budgetForm.value.maxSteps > 100) {
+    ElMessage.warning('最大步数必须为 1-100 的整数');
     return;
   }
-  if (!Number.isInteger(budgetForm.value.tokenBudget) || budgetForm.value.tokenBudget < 1) {
-    ElMessage.warning('Token 预算必须为正整数');
+  if (!Number.isInteger(budgetForm.value.tokenBudget) || budgetForm.value.tokenBudget < 1000) {
+    ElMessage.warning('Token 预算必须为不小于 1000 的整数');
     return;
   }
   savingBudget.value = true;
@@ -1984,8 +1984,8 @@ async function saveBudget() {
 
 // 保存健康检查配置
 async function saveHealthCheck() {
-  if (!Number.isInteger(healthCheckForm.value.staleDays) || healthCheckForm.value.staleDays < 1) {
-    ElMessage.warning('过期阈值必须为正整数（天）');
+  if (!Number.isInteger(healthCheckForm.value.staleDays) || healthCheckForm.value.staleDays < 1 || healthCheckForm.value.staleDays > 365) {
+    ElMessage.warning('过期阈值必须为 1-365 的整数（天）');
     return;
   }
   savingHealthCheck.value = true;
@@ -2024,12 +2024,12 @@ async function saveBatch() {
     ElMessage.warning('请至少填写一个允许的扩展名');
     return;
   }
-  if (!Number.isInteger(batchForm.value.maxBatchSize) || batchForm.value.maxBatchSize < 1) {
-    ElMessage.warning('最大批量数必须为正整数');
+  if (!Number.isInteger(batchForm.value.maxBatchSize) || batchForm.value.maxBatchSize < 1 || batchForm.value.maxBatchSize > 1000) {
+    ElMessage.warning('最大批量数必须为 1-1000 的整数');
     return;
   }
-  if (!Number.isInteger(batchForm.value.maxFileSizeMb) || batchForm.value.maxFileSizeMb < 1) {
-    ElMessage.warning('单文件大小上限必须为正整数（MB）');
+  if (!Number.isInteger(batchForm.value.maxFileSizeMb) || batchForm.value.maxFileSizeMb < 1 || batchForm.value.maxFileSizeMb > 1024) {
+    ElMessage.warning('单文件大小上限必须为 1-1024 的整数（MB）');
     return;
   }
   savingBatch.value = true;
@@ -3182,11 +3182,20 @@ async function importConfig() {
       <div class="config-head">
         <div class="head-text">
           <h2 class="head-title grad-text">配置中心</h2>
-          <p class="head-tip">左侧按「个人偏好 / AI 服务 / 系统」分组；每项旁边的标签说明它保存后什么时候生效</p>
+          <p class="head-tip">按「个人偏好 / AI 服务 / 系统」分组；每项旁边的标签说明它保存后什么时候生效</p>
           <!-- 生效方式图例：登记表取到才显示，取不到时不摆半成品说明 -->
-          <p v-if="effectsReady" class="effect-legend">
+          <p v-if="effectsReady" class="effect-legend" role="note" aria-label="配置生效方式图例">
             <span class="effect-legend-lead">字段旁的标签含义</span>
-            <span v-for="b in effectLegend" :key="b.label" class="effect-legend-item" :class="`effect-legend-item--${b.tone}`" :data-tip="b.tip">{{ b.label }}</span>
+            <span v-for="group in effectLegend" :key="group.key" class="effect-legend-group">
+              <span class="effect-legend-group-label">{{ group.label }}</span>
+              <span
+                v-for="b in group.badges"
+                :key="b.label"
+                class="effect-legend-item"
+                :class="`effect-legend-item--${b.tone}`"
+                :data-tip="b.tip"
+              >{{ b.label }}</span>
+            </span>
           </p>
         </div>
       </div>
@@ -3237,6 +3246,7 @@ async function importConfig() {
                   v-if="!editingSchema"
                   name="编辑"
                   desc="进入 SCHEMA 规范编辑模式"
+                  label="编辑"
                   :icon="EditPen"
                   size="small"
                   class="neon-btn"
@@ -3246,6 +3256,7 @@ async function importConfig() {
                   <IconActionButton
                     name="保存"
                     desc="保存 SCHEMA 规范文件"
+                    label="保存"
                     :icon="Select"
                     size="small"
                     class="neon-btn-primary"
@@ -3255,6 +3266,7 @@ async function importConfig() {
                   <IconActionButton
                     name="取消"
                     desc="退出 SCHEMA 编辑模式并放弃修改"
+                    label="取消"
                     :icon="Close"
                     size="small"
                     class="neon-btn"
@@ -3321,6 +3333,7 @@ async function importConfig() {
                   <IconActionButton
                     name="对比"
                     desc="对比所选基线版本与当前 HEAD 的差异"
+                    label="对比"
                     :icon="Files"
                     size="small"
                     class="neon-btn-primary"
@@ -3385,6 +3398,7 @@ async function importConfig() {
               <IconActionButton
                 name="热加载配置"
                 desc="热加载 config.json，无需重启服务即可应用运行时参数"
+                label="热加载"
                 :icon="RefreshRight"
                 size="small"
                 class="neon-btn-primary"
@@ -3403,7 +3417,7 @@ async function importConfig() {
                 <span class="applied-tag">staleDays: {{ reloadResult.applied.staleDays }}</span>
               </div>
       <div v-if="reloadResult.requireRestart.length > 0" class="reload-warn">
-                ? 以下字段变更需重启服务才能生效：{{ restartLabel(reloadResult) || reloadResult.requireRestart.join('、') }}
+                ! 以下字段变更需重启服务才能生效：{{ restartLabel(reloadResult) || reloadResult.requireRestart.join('、') }}
               </div>
             </div>
       <StateBlock v-if="loadingConfig" state="loading" loading-text="正在读取系统配置…" />
@@ -3507,7 +3521,7 @@ async function importConfig() {
               <!-- API Key 提示：仅当「私有配置」与「共享 AI 配置」都未设置时才告警，
                    任一生效即可编译，避免仅在共享未配置时误报 -->
               <div v-if="!config.llm.apiKeySet && !privateLlmKeySet" class="key-warning">
-                <div class="warning-icon">?</div>
+                <div class="warning-icon">!</div>
       <div class="warning-text">
                   <strong>LLM API Key 未设置</strong>
                   <p>请设置环境变量 <code>{{ config.llm.apiKeyRef }}</code> 后重启服务（共享 AI 配置），或在本页「AI 服务」页签填写本用户的「私有配置」Key，否则编译与问答将返回 401 错误。</p>
@@ -3552,6 +3566,7 @@ async function importConfig() {
                   <IconActionButton
                     name="保存"
                     desc="保存 Token 预算配置"
+                    label="保存"
                     :icon="Select"
                     class="neon-btn-primary"
                     :loading="savingBudget"
@@ -3579,6 +3594,7 @@ async function importConfig() {
                   <IconActionButton
                     name="保存"
                     desc="保存健康检查（过期阈值）配置"
+                    label="保存"
                     :icon="Select"
                     class="neon-btn-primary"
                     :loading="savingHealthCheck"
@@ -3649,6 +3665,7 @@ async function importConfig() {
                   <IconActionButton
                     name="保存"
                     desc="保存批量编译配置（扩展名 / 批量上限 / 单文件上限）"
+                    label="保存"
                     :icon="Select"
                     class="neon-btn-primary"
                     :loading="savingBatch"
@@ -3688,6 +3705,7 @@ async function importConfig() {
                   <IconActionButton
                     name="保存"
                     desc="保存日志配置（级别 / 请求日志开关）"
+                    label="保存"
                     :icon="Select"
                     class="neon-btn-primary"
                     :loading="savingLogging"
@@ -3721,6 +3739,7 @@ async function importConfig() {
                   id="migrate-export"
                   name="导出配置"
                   desc="将当前全部配置导出为 .json 文件（密钥已脱敏）"
+                  label="导出"
                   :icon="Download"
                   size="small"
                   class="neon-btn"
@@ -3752,6 +3771,7 @@ async function importConfig() {
                     data-tip="选择文件 - 选择要导入的「配置导出」.json 文件（≤50MB）"
                   >
                     <el-icon :size="14"><FolderOpened /></el-icon>
+                    <span class="migrate-file-trigger-text">选择文件</span>
                   </label>
                   <span class="migrate-file-name">{{ selectedFileName || '未选择文件' }}</span>
                 </div>
@@ -3767,6 +3787,7 @@ async function importConfig() {
                 <IconActionButton
                   name="开始导入"
                   desc="按所选模式导入所选文件中的配置"
+                  label="导入"
                   :icon="Upload"
                   size="small"
                   class="neon-btn-primary"
@@ -3802,8 +3823,9 @@ async function importConfig() {
           <div class="config-section">
             <div class="advanced-config">
               <div class="section-header">
-                <span class="section-desc">// MCP 对外接口（Bearer Token 双轨鉴权：userToken 读 / adminToken 写，供 Claude Code / Cursor / Cline 等外部 Agent 接入）</span>
-              <ConfigEffectTag :badge="uiBadge('mcp')" :reason="effectReason('mcp')" compact />
+                <span class="section-desc">// MCP 对外接口（userToken 读 / adminToken 写，供外部 Agent 接入）</span>
+                <ConfigEffectTag :badge="uiBadge('mcp')" :reason="effectReason('mcp')" compact />
+                <span class="effect-scope-note">开关 / Token 即时生效；端点路径需重启</span>
                 <el-button size="small" class="neon-btn-primary" :loading="mcpSaving" data-tip="保存 MCP 对外接口配置（保存后外部 Agent 立即生效）" @click="saveMcpConfig">
                   保存
                 </el-button>
@@ -4000,10 +4022,10 @@ async function importConfig() {
               <!-- 操作按钮 -->
               <div class="ai-actions">
                 <el-button class="neon-btn" data-tip="用当前配置向 LLM 服务商发起连通性测试" :loading="testingAi" @click="testConnection">
-                  <el-icon class="btn-icon"><Connection /></el-icon>
+                  <el-icon class="btn-icon"><Connection /></el-icon><span class="btn-label">测试连接</span>
                 </el-button>
                 <el-button class="neon-btn-primary" data-tip="保存当前账户的 LLM 配置（Base URL / Key / 模型）" :loading="savingAi" @click="saveAiConfig">
-                  <el-icon class="btn-icon"><Check /></el-icon>
+                  <el-icon class="btn-icon"><Check /></el-icon><span class="btn-label">保存</span>
                 </el-button>
                 <el-button
                   class="neon-btn"
@@ -4012,7 +4034,7 @@ async function importConfig() {
                   @click="resetAiConfig"
                   style="margin-left: auto;"
                 >
-                  <el-icon class="btn-icon"><Refresh /></el-icon>
+                  <el-icon class="btn-icon"><Refresh /></el-icon><span class="btn-label">恢复默认</span>
                 </el-button>
               </div>
 
@@ -4098,6 +4120,7 @@ async function importConfig() {
                   <IconActionButton
                     name="测试连接"
                     desc="向搜索引擎服务发起连通性测试"
+                    label="测试连接"
                     :icon="Connection"
                     class="neon-btn"
                     :loading="testingWebSearch"
@@ -4106,6 +4129,7 @@ async function importConfig() {
                   <IconActionButton
                     name="保存配置"
                     desc="保存联网搜索配置（Base URL / Key / 模型）"
+                    label="保存"
                     :icon="Select"
                     class="neon-btn-primary"
                     :loading="savingWebSearch"
@@ -4202,13 +4226,13 @@ async function importConfig() {
                 </div>
                 <div class="ai-actions">
                   <el-button class="neon-btn" data-tip="用当前配置校验你的生图 API 是否可用、网络是否通畅" :loading="testingImageGen" @click="testImageGenConnection">
-                    <el-icon class="btn-icon"><Connection /></el-icon>
+                    <el-icon class="btn-icon"><Connection /></el-icon><span class="btn-label">测试</span>
                   </el-button>
                   <el-button class="neon-btn" data-tip="从生图 API 地址拉取可用模型列表" :loading="loadingMediaImageModels" @click="fetchImageModels">
-                    <el-icon class="btn-icon"><List /></el-icon>
+                    <el-icon class="btn-icon"><List /></el-icon><span class="btn-label">拉取模型</span>
                   </el-button>
                   <el-button class="neon-btn" data-tip="打开所选厂商的官方在线文档/配置指南" :disabled="!imageVendorSel" @click="openDocs(imageVendorSel)">
-                    <el-icon class="btn-icon"><Document /></el-icon>
+                    <el-icon class="btn-icon"><Document /></el-icon><span class="btn-label">文档</span>
                   </el-button>
                 </div>
                 <div v-if="imageGenTestResult" class="test-result" :class="{ ok: imageGenTestResult.ok, fail: !imageGenTestResult.ok }">
@@ -4284,13 +4308,13 @@ async function importConfig() {
                 </div>
                 <div class="ai-actions">
                   <el-button class="neon-btn" data-tip="探测视频服务商连通性（通过 /models 列表与 Key 校验）" :loading="testingVideoGen" @click="testVideoGenConnection">
-                    <el-icon class="btn-icon"><Connection /></el-icon>
+                    <el-icon class="btn-icon"><Connection /></el-icon><span class="btn-label">测试</span>
                   </el-button>
                   <el-button class="neon-btn" data-tip="从视频 API 地址拉取可用模型列表" :loading="loadingMediaVideoModels" @click="fetchVideoModels">
-                    <el-icon class="btn-icon"><List /></el-icon>
+                    <el-icon class="btn-icon"><List /></el-icon><span class="btn-label">拉取模型</span>
                   </el-button>
                   <el-button class="neon-btn" data-tip="打开所选厂商的官方在线文档/配置指南" :disabled="!videoVendorSel" @click="openDocs(videoVendorSel)">
-                    <el-icon class="btn-icon"><Document /></el-icon>
+                    <el-icon class="btn-icon"><Document /></el-icon><span class="btn-label">文档</span>
                   </el-button>
                 </div>
                 <div v-if="videoGenTestResult" class="test-result" :class="{ ok: videoGenTestResult.ok, fail: !videoGenTestResult.ok }">
@@ -4301,7 +4325,7 @@ async function importConfig() {
 
               <div class="ai-actions" style="margin-top: 12px;">
                 <el-button class="neon-btn-primary" data-tip="将生图/视频配置保存到你的本地账户" :loading="savingMedia" @click="saveMediaConfig">
-                  <el-icon class="btn-icon"><Check /></el-icon>
+                  <el-icon class="btn-icon"><Check /></el-icon><span class="btn-label">保存</span>
                 </el-button>
               </div>
             </div>
@@ -4392,10 +4416,10 @@ async function importConfig() {
               </div>
               <div class="ai-actions">
                 <el-button class="neon-btn" data-tip="用共享配置向 LLM 服务商发起连通性测试" :loading="testingSharedAi" @click="testSharedAiConnection">
-                  <el-icon class="btn-icon"><Connection /></el-icon>
+                  <el-icon class="btn-icon"><Connection /></el-icon><span class="btn-label">测试连接</span>
                 </el-button>
                 <el-button class="neon-btn-primary" data-tip="保存管理员共享 AI配置（对所有用户生效）" :loading="savingSharedAi" @click="saveSharedAi">
-                  <el-icon class="btn-icon"><Check /></el-icon>
+                  <el-icon class="btn-icon"><Check /></el-icon><span class="btn-label">保存</span>
                 </el-button>
               </div>
               <div v-if="sharedAiTestResult" class="test-result" :class="{ ok: sharedAiTestResult.ok, fail: !sharedAiTestResult.ok }">
@@ -4482,16 +4506,16 @@ async function importConfig() {
               </div>
               <div class="ai-actions">
                 <el-button class="neon-btn" data-tip="用当前共享生图配置校验 API 是否可用" :loading="testingSharedImageGen" @click="testSharedImageGenConnection">
-                  <el-icon class="btn-icon"><Connection /></el-icon>
+                  <el-icon class="btn-icon"><Connection /></el-icon><span class="btn-label">测试</span>
                 </el-button>
                 <el-button class="neon-btn" data-tip="从共享生图 API 地址拉取可用模型列表" :loading="loadingSharedImageModels" @click="fetchSharedImageModels">
-                  <el-icon class="btn-icon"><List /></el-icon>
+                  <el-icon class="btn-icon"><List /></el-icon><span class="btn-label">拉取模型</span>
                 </el-button>
                 <el-button class="neon-btn" data-tip="打开所选厂商的官方在线文档/配置指南" :disabled="!sharedImageVendorSel" @click="openDocs(sharedImageVendorSel)">
-                  <el-icon class="btn-icon"><Document /></el-icon>
+                  <el-icon class="btn-icon"><Document /></el-icon><span class="btn-label">文档</span>
                 </el-button>
                 <el-button class="neon-btn-primary" data-tip="保存管理员共享生图配置（对所有用户生效）" :loading="savingSharedImage" @click="saveSharedImage">
-                  <el-icon class="btn-icon"><Check /></el-icon>
+                  <el-icon class="btn-icon"><Check /></el-icon><span class="btn-label">保存</span>
                 </el-button>
               </div>
               <div v-if="sharedImageGenTestResult" class="test-result" :class="{ ok: sharedImageGenTestResult.ok, fail: !sharedImageGenTestResult.ok }">
@@ -4573,16 +4597,16 @@ async function importConfig() {
               </div>
               <div class="ai-actions">
                 <el-button class="neon-btn" data-tip="探测共享视频服务商连通性（通过 /models 列表与 Key 校验）" :loading="testingSharedVideoGen" @click="testSharedVideoGenConnection">
-                  <el-icon class="btn-icon"><Connection /></el-icon>
+                  <el-icon class="btn-icon"><Connection /></el-icon><span class="btn-label">测试</span>
                 </el-button>
                 <el-button class="neon-btn" data-tip="从共享视频 API 地址拉取可用模型列表" :loading="loadingSharedVideoModels" @click="fetchSharedVideoModels">
-                  <el-icon class="btn-icon"><List /></el-icon>
+                  <el-icon class="btn-icon"><List /></el-icon><span class="btn-label">拉取模型</span>
                 </el-button>
                 <el-button class="neon-btn" data-tip="打开所选厂商的官方在线文档/配置指南" :disabled="!sharedVideoVendorSel" @click="openDocs(sharedVideoVendorSel)">
-                  <el-icon class="btn-icon"><Document /></el-icon>
+                  <el-icon class="btn-icon"><Document /></el-icon><span class="btn-label">文档</span>
                 </el-button>
                 <el-button class="neon-btn-primary" data-tip="保存管理员共享视频配置（对所有用户生效）" :loading="savingSharedVideo" @click="saveSharedVideo">
-                  <el-icon class="btn-icon"><Check /></el-icon>
+                  <el-icon class="btn-icon"><Check /></el-icon><span class="btn-label">保存</span>
                 </el-button>
               </div>
               <div v-if="sharedVideoGenTestResult" class="test-result" :class="{ ok: sharedVideoGenTestResult.ok, fail: !sharedVideoGenTestResult.ok }">
@@ -4704,6 +4728,7 @@ async function importConfig() {
               <IconActionButton
                 name="恢复默认"
                 desc="将朗读偏好（引擎 / 音色 / 语速 / 音量 / 音调）恢复为默认值"
+                label="恢复默认"
                 :icon="RefreshLeft"
                 class="neon-btn"
                 @click="resetTtsConfig"
@@ -4924,6 +4949,7 @@ async function importConfig() {
                   <IconActionButton
                     name="新增"
                     desc="新增一条场景路由规则"
+                    label="新增"
                     :icon="Plus"
                     size="small"
                     class="neon-btn"
@@ -4973,6 +4999,7 @@ async function importConfig() {
                 <IconActionButton
                   name="保存工具配置"
                   desc="保存 MCP / CLI / 场景路由等工具配置"
+                  label="保存"
                   :icon="Select"
                   class="neon-btn-primary"
                   :loading="savingTools"
@@ -5034,6 +5061,7 @@ async function importConfig() {
               <IconActionButton
                 name="重置默认"
                 desc="将 QQ 导入配置（噪声过滤 / 脱敏 / 抽取参数）恢复为默认值"
+                label="重置"
                 :icon="RefreshLeft"
                 size="small"
                 @click="resetQqConfig"
@@ -5155,6 +5183,7 @@ async function importConfig() {
               <IconActionButton
                 name="保存 QQ 配置"
                 desc="保存 QQ 导入配置（噪声过滤 / 脱敏 / 抽取参数）"
+                label="保存"
                 :icon="Select"
                 variant="primary"
                 :loading="savingQqConfig"
@@ -5176,7 +5205,7 @@ async function importConfig() {
           aria-label="Prompt IDE"
         >
           <div class="prompt-ide-section">
-            <!-- 左侧：prompt 文件列表 -->
+            <!-- 顶部：prompt 文件列表（横向卡片，避免挤占编辑器宽度） -->
             <div class="prompt-list-container">
               <div class="section-header">
                 <span class="section-desc">// Prompt 文件列表</span>
@@ -5212,13 +5241,14 @@ async function importConfig() {
               <div class="action-bar">
                 <div class="prompt-meta">
                   <h3 class="prompt-title">{{ currentPromptMeta?.label || '未选择' }}</h3>
-                  <p class="prompt-desc">{{ currentPromptMeta?.description || '请从左侧选择一个 prompt 文件' }}</p>
+                  <p class="prompt-desc">{{ currentPromptMeta?.description || '请从上方选择一个 prompt 文件' }}</p>
                 </div>
                 <div class="actions">
                   <span v-if="promptDirty" class="dirty-indicator">未保存</span>
                   <IconActionButton
                     name="保存"
                     desc="保存当前 prompt 文件内容"
+                    label="保存"
                     :icon="Select"
                     size="small"
                     class="neon-btn"
@@ -5230,7 +5260,7 @@ async function importConfig() {
               </div>
 
               <div v-if="!currentPromptName" class="editor-placeholder">
-                请从左侧选择一个 prompt 文件进行编辑
+                请从上方选择一个 prompt 文件进行编辑
               </div>
               <el-input
                 v-else
@@ -5261,6 +5291,7 @@ async function importConfig() {
                   <IconActionButton
                     name="清空结果"
                     desc="清空试运行的输出事件与生成页面"
+                    label="清空"
                     :icon="Delete"
                     size="small"
                     class="neon-btn"
@@ -5270,6 +5301,7 @@ async function importConfig() {
                   <IconActionButton
                     :name="testRunning ? '停止' : '开始试运行'"
                     :desc="testRunning ? '中止当前正在进行的试运行' : '用测试资料运行一次 compile 预览结果'"
+                    :label="testRunning ? '停止' : '试运行'"
                     :icon="VideoPlay"
                     size="small"
                     class="neon-btn-primary"
@@ -5445,13 +5477,28 @@ async function importConfig() {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 6px 10px;
   margin: 6px 0 0;
 }
 
 .effect-legend-lead {
   font-size: 11px;
   color: var(--text-muted, #6b7280);
+}
+
+.effect-legend-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-glass);
+}
+
+.effect-legend-group-label {
+  font-size: 11px;
+  color: var(--text-muted, #6b7280);
+  white-space: nowrap;
 }
 
 .effect-legend-item {
@@ -5461,6 +5508,14 @@ async function importConfig() {
   font-size: 11px;
   white-space: nowrap;
   cursor: help;
+}
+
+/* 页面级徽标只表达主体生效方式；MCP 这种「一部分即时、一部分需重启」的页面
+   在头部补一句字段范围，避免与端点路径下方的重启提示看起来互相矛盾。 */
+.effect-scope-note {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 /* T04509：图例三档与 ConfigEffectTag 同一族语义徽章 → 前景/tint 面走 --on-badge-<色>-* 配对。
@@ -5699,6 +5754,9 @@ async function importConfig() {
 @media (max-width: 1100px) {
   .config-layout {
     flex-direction: column;
+    /* 侧栏壳把导航移到顶部后，column 方向的 flex-start 会让面板按内容固有宽度撑开：
+       AI 服务的预设条/表单 min-content 约 1196px，直接冲出卡片。这里强制两端铺满。 */
+    align-items: stretch;
     gap: 14px;
   }
   .pending-restart-bar {
@@ -6350,6 +6408,13 @@ async function importConfig() {
   justify-content: center;
   vertical-align: middle;
 }
+/* 关键动作补可见文案：纯图标按钮只能靠悬浮提示识别「测试/保存/恢复默认」 */
+.btn-label {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* 服务商真实模型下拉：占满整行，可搜索 */
 .model-select {
   width: 100%;
@@ -6431,6 +6496,13 @@ async function importConfig() {
   padding: 6px 0;
 }
 
+/* flex-1 是生图/视频一行多控件的自适应占位；此前模板引用了类但样式缺失，
+   el-input 默认 flex:0 0 auto，1024 窄屏下分辨率/比例两个输入固定 240px 直接冲出面板。 */
+.flex-1 {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .form-label {
   width: 120px;
   flex-shrink: 0;
@@ -6438,6 +6510,11 @@ async function importConfig() {
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.04em;
+}
+
+/* 同行第二个及后续标签不占 120px 主标签宽度，把空间让给输入控件 */
+.form-label--sep {
+  width: auto;
 }
 
 .form-input {
@@ -6572,6 +6649,7 @@ async function importConfig() {
 .section-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 10px 0;
 }
@@ -6963,8 +7041,10 @@ async function importConfig() {
 
 .prompt-ide-section {
   display: grid;
-  grid-template-columns: 240px 1fr 1fr;
-  grid-template-rows: auto auto;
+  /* 列表横向铺满顶部；编辑/预览两栏共享剩余宽度。
+     原 240 + 1fr + 1fr 在 1440 下每栏仅 ~300px，Markdown 每行被切成 20 余字，不适合编辑。 */
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 1fr);
+  grid-template-rows: auto auto auto;
   gap: 16px;
   margin-top: 8px;
 }
@@ -6982,9 +7062,23 @@ async function importConfig() {
   overflow-y: auto;
 }
 
+/* 文件列表改为顶部横排；编辑器/预览各占一列，避免三栏把正文压成窄条 */
 .prompt-list-container {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
+  min-height: auto;
+  max-height: none;
+}
+
+.prompt-editor-container {
+  grid-column: 1;
+  min-height: 520px;
+}
+
+.prompt-preview-container {
+  grid-column: 2;
+  min-height: 520px;
 }
 
 .test-run-section {
@@ -6996,14 +7090,29 @@ async function importConfig() {
   backdrop-filter: var(--blur);
 }
 
+@media (max-width: 1100px) {
+  .prompt-ide-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prompt-editor-container,
+  .prompt-preview-container {
+    grid-column: 1 / -1;
+    min-height: 380px;
+    max-height: 520px;
+  }
+}
+
 
 .prompt-list {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .prompt-item {
+  flex: 1 1 180px;
+  min-width: 160px;
   padding: 10px 12px;
   border-radius: var(--radius-input);
   border: 1px solid transparent;
@@ -7185,8 +7294,12 @@ async function importConfig() {
 /* 用仿按钮样式触发文件选择（label 指向隐藏 input） */
 .migrate-file-trigger {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 104px;
+  white-space: nowrap;
   padding: 6px 14px;
   font-size: 12px;
   font-family: var(--font-mono);

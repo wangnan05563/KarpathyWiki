@@ -19,6 +19,11 @@ const props = withDefaults(
     name: string;
     /** 功能说明：tooltip 后缀 */
     desc: string;
+    /**
+     * 可选的可见标签。默认不传 → 保持全站「仅图标」外观；
+     * 配置中心等表单页对保存/导入/导出这类关键动作传 label，避免只有悬浮提示才能认出操作。
+     */
+    label?: string;
     /** 自定义 aria-label 覆盖：默认用 name；SRS 有完整 aria-label 硬性要求时使用 */
     ariaLabel?: string;
     /** Element Plus 图标组件 */
@@ -49,6 +54,7 @@ const iconSize = computed(() => {
 <template>
   <el-button
     class="icon-action-btn"
+    :class="{ 'icon-action-btn--labeled': label }"
     :size="size"
     :type="variant"
     :loading="loading"
@@ -58,6 +64,7 @@ const iconSize = computed(() => {
     @click="emit('click', $event)"
   >
     <el-icon v-if="!loading" :size="iconSize"><component :is="icon" /></el-icon>
+    <span v-if="label" class="icon-action-label">{{ label }}</span>
   </el-button>
 </template>
 
@@ -86,6 +93,23 @@ const iconSize = computed(() => {
 .icon-action-btn.el-button--large {
   width: 42px;
   height: 42px;
+}
+
+/* 带可见标签时恢复自适应宽度；尺寸/圆角/交互仍与本组件统一。
+   width 必须 !important：上面的三档固定宽度选择器（.icon-action-btn:not(...):not(...)）
+   特异性为 0,3,0，高于本规则 0,2,0；否则按钮停在 34px，文字被挤出按钮右边界。 */
+.icon-action-btn.icon-action-btn--labeled {
+  width: auto !important;
+  padding: 0 12px !important;
+  gap: 6px;
+}
+.icon-action-btn.icon-action-btn--labeled.el-button--small {
+  padding: 0 10px !important;
+}
+.icon-action-label {
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 /* 悬停/按下：微抬升 + 回弹，全站一致 */

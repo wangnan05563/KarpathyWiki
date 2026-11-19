@@ -76,8 +76,10 @@ function tabTip(item: ConfigTabMeta & { locked: boolean }): string {
 
 <style scoped>
 .config-nav {
-  width: 176px;
-  flex: 0 0 176px;
+  /* 176px 时「SCHEMA 规范 + 仅管理员」会把页签名挤成两行；190px 仍只占内容区 ~2%，
+     换来非管理员导航 12 项全部单行。 */
+  width: 190px;
+  flex: 0 0 190px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -151,6 +153,7 @@ function tabTip(item: ConfigTabMeta & { locked: boolean }): string {
 .nav-label {
   flex: 1;
   min-width: 0;
+  white-space: nowrap;
 }
 .nav-dirty {
   flex: 0 0 auto;
@@ -168,6 +171,51 @@ function tabTip(item: ConfigTabMeta & { locked: boolean }): string {
     flex: none;
     flex-direction: row;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    padding-right: 0;
+    padding-bottom: 2px;
+  }
+  /* 12 个页签不能各自竖着堆成 400px 高的「导航山」：
+     组内页签改成同行排布，组标题作为轻量分隔，组说明交给 tooltip/页头承担。 */
+  .nav-group {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .nav-group + .nav-group {
+    padding-left: 10px;
+    border-left: 1px solid var(--border-glass);
+  }
+  .nav-group-title {
+    margin: 0;
+    flex: none;
+    text-transform: none;
+    letter-spacing: 0.04em;
+  }
+  /* 「AI 服务」「系统」这两个组名与同名页签相邻，纯文字会读成重复项；
+     加 // 前缀把组标题与页签区分开（与页内 section-desc 的语法一致）。 */
+  .nav-group-title::before {
+    content: '// ';
+    opacity: 0.7;
+  }
+  .nav-group-desc {
+    display: none;
+  }
+  .nav-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .nav-item {
+    width: auto;
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  .nav-label {
+    flex: none;
   }
 }
 </style>

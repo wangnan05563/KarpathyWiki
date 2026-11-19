@@ -13,7 +13,7 @@ import {
   navGroupsFor,
   resolveInitialTab,
 } from '../src/utils/configTabs';
-import { EFFECT_BADGES, badgeFor, indexEffectItems, restartItemsOfTab, type ConfigEffectItem } from '../src/utils/configEffects';
+import { EFFECT_BADGES, EFFECT_LEGEND_GROUPS, badgeFor, indexEffectItems, restartItemsOfTab, type ConfigEffectItem } from '../src/utils/configEffects';
 import {
   PENDING_RESTART_STORAGE_KEY,
   loadPendingRestart,
@@ -137,6 +137,17 @@ describe('configEffects：徽标渲染口径（REQ-032）', () => {
       expect(['instant', 'reload', 'restart']).toContain(badge.tone);
       expect(badge.tip.length).toBeGreaterThan(6);
     }
+  });
+
+  it('页头图例覆盖全部徽标，并按「本页保存 / 改 config.json」分组', () => {
+    const groups = EFFECT_LEGEND_GROUPS;
+    expect(groups.map((g) => g.key)).toEqual(['ui', 'file']);
+    expect(groups.map((g) => g.label)).toEqual(['本页保存', '改 config.json']);
+    // 图例漏一个徽标，用户就会在字段旁看到没有解释的短词
+    const legendLabels = groups.flatMap((g) => g.badges.map((b) => b.label));
+    expect(new Set(legendLabels)).toEqual(new Set(Object.values(EFFECT_BADGES).map((b) => b.label)));
+    // 同一徽标不在两个操作面重复出现（避免「改文件需热加载」被当成界面保存行为）
+    expect(new Set(legendLabels).size).toBe(legendLabels.length);
   });
 
   it('restartItemsOfTab 按 tab 汇总需重启项（数据迁移等整页提示用）', () => {

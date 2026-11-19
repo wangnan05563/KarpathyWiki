@@ -60,6 +60,30 @@ export const EFFECT_BADGES: Record<'ui_instant' | 'ui_restart' | 'file_instant' 
   },
 };
 
+/**
+ * 页头图例的唯一来源：按「本页保存 / 改 config.json」两种操作面分组。
+ * 为什么分组：同一个字段（如最大步数）在两种操作面上会同时出现
+ * 「即时生效」与「改文件需热加载」，不标操作面会被误读为互相矛盾。
+ */
+export interface EffectLegendGroup {
+  key: 'ui' | 'file';
+  label: string;
+  badges: EffectBadge[];
+}
+
+export const EFFECT_LEGEND_GROUPS: readonly EffectLegendGroup[] = [
+  {
+    key: 'ui',
+    label: '本页保存',
+    badges: [EFFECT_BADGES.ui_instant, EFFECT_BADGES.ui_restart],
+  },
+  {
+    key: 'file',
+    label: '改 config.json',
+    badges: [EFFECT_BADGES.file_instant, EFFECT_BADGES.file_reload, EFFECT_BADGES.file_restart],
+  },
+];
+
 /** 取某字段在某展示面上的徽标；未登记（老服务端 / 新字段漏登记）时返回 undefined，视图不猜 */
 export function badgeFor(item: ConfigEffectItem | undefined, surface: 'ui' | 'file'): EffectBadge | undefined {
   if (!item) return undefined;
