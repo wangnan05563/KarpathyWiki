@@ -338,23 +338,22 @@ function bufHandleError(b: SessionBuffer, message: string) {
   b.errorMessage = message;
   bufFlushThinkParser(b);
   if (b.bubble) b.currentTurn = b.bubble.finish('error', message);
-  // 仅有思考/工具块、尚无正文时也要落一条错误消息，否则气泡淡出后用户看不到失败原因与重试入口
-  const hasLiveBubble = !!b.currentTurn && b.currentTurn.blocks.length > 0;
-  if (b.streamingAnswer || b.modelThinking || hasLiveBubble) {
-    b.messages.push({
-      id: b.currentTurn?.id ?? crypto.randomUUID(),
-      role: 'assistant',
-      content: b.streamingAnswer ? `${b.streamingAnswer}\n\n[出错: ${message}]` : `[出错: ${message}]`,
-      refs: b.currentRefs.length ? [...b.currentRefs] : undefined,
-      // 工具调用链在旧渲染里走 ThinkingBlock，失败后保留现场便于排查
-      thinking: b.currentThinking.length ? [...b.currentThinking] : undefined,
-      createdAt: new Date().toISOString(),
-      // FR-RM-09：生成出错 → error，重载后不自动续答
-      status: 'error',
-      // FR-23：出错前已缓冲的思考内容不丢失
-      modelThinking: b.modelThinking || undefined,
-    });
-  }
+  // 仅有思考/工具块、尚无正文时也要落一条错误消息，否则气泡淡出后用户看不到失败原因与重试入口。
+  // 连思考块都还没有（如请求体校验 400、立即断网）时同样必须落消息：用户只看到自己的提问，
+  // 错误只闪一下 Toast，刷新后连失败原因都没有。
+  b.messages.push({
+    id: b.currentTurn?.id ?? crypto.randomUUID(),
+    role: 'assistant',
+    content: b.streamingAnswer ? `${b.streamingAnswer}\n\n[出错: ${message}]` : `[出错: ${message}]`,
+    refs: b.currentRefs.length ? [...b.currentRefs] : undefined,
+    // 工具调用链在旧渲染里走 ThinkingBlock，失败后保留现场便于排查
+    thinking: b.currentThinking.length ? [...b.currentThinking] : undefined,
+    createdAt: new Date().toISOString(),
+    // FR-RM-09：生成出错 → error，重载后不自动续答
+    status: 'error',
+    // FR-23：出错前已缓冲的思考内容不丢失
+    modelThinking: b.modelThinking || undefined,
+  });
   // 出错时澄清卡片一并失效（流已断，选择已无意义），解除等待态
   b.currentClarification = null;
   bufClearCurrentRound(b);

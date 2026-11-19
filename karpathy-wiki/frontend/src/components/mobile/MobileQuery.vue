@@ -100,6 +100,19 @@ function isFadingMessage(msg: ChatMessage): boolean {
   return bubbleMode.value === 'v2' && !!store.currentTurn && msg.id === store.currentTurn.id;
 }
 
+// 列表预览直接截取消息原文，会把 Markdown 标记（##、**、反引号）原样顶到列表里。
+// 这里只做展示层清洗，保留正文语义，不改持久化数据。
+function formatPreview(text?: string): string {
+  return (text || '')
+    .replace(/```[\s\S]*?```/g, '[代码]')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '[图片]')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[#>*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // 列表筛选：【全部任务】下拉
 type FilterKey = 'all' | 'pinned' | 'streaming';
 const filter = ref<FilterKey>('all');
@@ -875,7 +888,10 @@ onBeforeUnmount(() => {
               <span class="mq-task-name">{{ c.title || '未命名会话' }}</span>
               <SessionStatusIcon :conv="c" />
             </div>
-            <div class="mq-task-tag">□ 对话 · {{ c.preview || '暂无内容' }}</div>
+            <div class="mq-task-tag">
+              <span class="mq-tag-dot" aria-hidden="true"></span>
+              <span class="mq-task-tag-text">对话 · {{ formatPreview(c.preview) || '暂无内容' }}</span>
+            </div>
           </div>
           <!-- 右侧：日期 + 根因详情入口 -->
           <div class="mq-task-right">
@@ -1118,7 +1134,7 @@ onBeforeUnmount(() => {
             <button class="mq-icon-btn" @click="closeDetail"><el-icon><Close /></el-icon></button>
           </div>
           <div class="mq-detail-meta">
-            <span class="mq-detail-tag">□ 对话</span>
+            <span class="mq-detail-tag"><span class="mq-tag-dot" aria-hidden="true"></span>对话</span>
             <span class="mq-detail-date">{{ formatDateTime(detailConv?.updatedAt) }}</span>
           </div>
 
@@ -1392,11 +1408,28 @@ onBeforeUnmount(() => {
 }
 .mq-task-tag {
   margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-size: 12px;
   color: var(--m-text-2, #777777);
   overflow: hidden;
+}
+.mq-task-tag-text {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 替换原先的「□」文字占位：真正的小圆点标记，避免字体缺字显示成方框。 */
+.mq-tag-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--m-primary, #1554d1);
+  opacity: 0.6;
 }
 
 .mq-task-right {
@@ -1793,6 +1826,9 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 .mq-detail-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12px;
   color: var(--m-text-2, #777777);
 }

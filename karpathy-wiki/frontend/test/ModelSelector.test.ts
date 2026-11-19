@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { ref, reactive } from 'vue';
 import type { LlmPreset } from '../src/types';
 
@@ -33,6 +33,7 @@ const hoist = vi.hoisted(() => ({
     presetsRef: undefined as ReturnType<typeof ref<LlmPreset[]>> | undefined,
     loadError: undefined as ReturnType<typeof ref<string>> | undefined,
     apiKeySet: undefined as ReturnType<typeof ref<boolean>> | undefined,
+    apiKey: '',
   },
 }));
 
@@ -82,8 +83,8 @@ vi.mock('element-plus', () => ({
 
 // 组件展开面板时会调用 loadRealModels → loadAiUserConfigForPreset（依赖 IndexedDB）。
 // 在测试环境直接 stub 掉，避免真实 IndexedDB 依赖与异步噪声，使测试完全隔离。
-vi.mock('../services/userConfig', () => ({
-  loadAiUserConfigForPreset: vi.fn(async () => ({})),
+vi.mock('../src/services/userConfig', () => ({
+  loadAiUserConfigForPreset: vi.fn(async () => ({ apiKey: hoist.holder.apiKey })),
   saveAiUserConfigForPreset: vi.fn(async () => {}),
 }));
 
@@ -96,24 +97,31 @@ describe('ModelSelector 显示规范', () => {
     if (hoist.holder.presetsRef) hoist.holder.presetsRef.value = hoist.presets;
     if (hoist.holder.loadError) hoist.holder.loadError.value = '';
     if (hoist.holder.apiKeySet) hoist.holder.apiKeySet.value = false;
+    hoist.holder.apiKey = '';
   });
 
-  it('T02463(Q9)：未配置个人模型时触发器常驻显示来源「共享」', () => {
-    if (hoist.holder.apiKeySet) hoist.holder.apiKeySet.value = false;
+  it('未配置个人 BYOK 时触发器显示「未配置」，不误导为个人/共享可用', async () => {
+    hoist.holder.apiKey = '';
     const wrapper = mount(ModelSelector);
+    await flushPromises();
     const source = wrapper.find('.ms-source');
     expect(source.exists()).toBe(true);
-    expect(source.text()).toBe('共享');
-    expect(source.classes()).toContain('shared');
+    expect(source.text()).toBe('未配置');
+    expect(source.classes()).toContain('unconfigured');
+    wrapper.unmount();
   });
 
-  it('T02463(Q9)：已配置个人 BYOK 时触发器常驻显示来源「个人」', () => {
-    if (hoist.holder.apiKeySet) hoist.holder.apiKeySet.value = true;
+  it('当前预设已配置个人 BYOK 时触发器显示来源「个人」', async () => {
+    hoist.holder.apiKey = 'sk-test';
     const wrapper = mount(ModelSelector);
+    await flushPromises();
+    await vi.waitFor(() => {
+      expect(wrapper.find('.ms-source').text()).toBe('个人');
+    });
     const source = wrapper.find('.ms-source');
     expect(source.exists()).toBe(true);
-    expect(source.text()).toBe('个人');
     expect(source.classes()).toContain('personal');
+    wrapper.unmount();
   });
 
   it('收起态触发器仅显示模型名称，不含厂商', () => {

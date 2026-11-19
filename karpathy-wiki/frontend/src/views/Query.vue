@@ -251,6 +251,13 @@ const editingText = ref('');
 // focus 标为可选：el-input 经 defineExpose 暴露 focus（真机有效）；测试中对 ElementPlus 组件 stub 时，
 // 实例无 focus 方法，用 ?.focus?.() 静默跳过，避免 nextTick 回调抛 Unhandled Rejection。
 const editInputRef = ref<{ focus?: () => void } | null>(null);
+// 主输入框 ref：首屏自动聚焦、点击空态建议/追问后回焦，减少一次多余点击。
+const queryInputRef = ref<{ focus?: () => void } | null>(null);
+
+function applySuggestion(text: string) {
+  inputQuestion.value = text;
+  void nextTick(() => queryInputRef.value?.focus?.());
+}
 
 // 问答超时机制：LLM 长时间无响应时自动中断，避免用户卡在"正在思考"
 // 为什么 120 秒：覆盖 MCP 扩展工具加载（最多 30s，已并行优化）+ LLM 首字节延迟（5-15s）
@@ -446,9 +453,9 @@ let videoPollTimer: ReturnType<typeof setInterval> | null = null;
 let mediaVideoHintShown = false;
 // 生图一次性提示 flag：仅当用户未配置个人生图服务时提示一次，避免每次生图都打扰
 let mediaImageHintShown = false;
-// LLM「共享 AI」一次性提示 flag（T00315）：用户未配置个人 AI、且服务端共享 AI已配置时，
-// 本次问答会降级使用管理员共享配置；仅提示一次避免每次问答都打扰
-let sharedAiHintShown = false;
+// LLM 未配置一次性提示 flag：问答已改为纯 BYOK，未配置个人 API 时后端会拒绝请求。
+// 仅提示一次避免每次问答都重复打扰，提示文案直接指向配置入口，不再暗示可降级共享。
+let missingAiHintShown = false;
 async function submitVideoTask() {
   const prompt = videoPrompt.value.trim();
   if (!prompt) {
@@ -754,15 +761,13 @@ async function buildQueryBody(
   if (embeddingCfg) {
     body.embedding = embeddingCfg;
   }
-  // LLM「共享 AI」降级提示（T00315）：用户未配置个人 AI（无 aiCfg.apiKey），且服务端共享 AI
-  // 已配置 key（modelStore.apiKeySet）时，本次实际会降级使用管理员共享配置。
-  // 与生图共享提示同款一次性策略，温和引导用户配置个人 AI，避免每个人辑发前都弹。
-  const sharedAiSet = Boolean(modelStore.apiKeySet);
-  if (!aiCfg?.apiKey && sharedAiSet && !sharedAiHintShown) {
-    sharedAiHintShown = true;
+  // 问答为纯 BYOK：没有个人 AI 配置时请求必然被后端拒绝，不能再提示「将使用共享 AI」。
+  // 一次性提示直接说明后果并给出配置入口，避免用户在发送后才发现无法问答。
+  if (!aiCfg?.apiKey && !missingAiHintShown) {
+    missingAiHintShown = true;
     ElMessage.warning(
-      '当前将使用管理员「共享 AI」配置（共享用户较多，可能排队或调用异常）。' +
-        '建议在「配置中心 → AI 服务」配置你自己的专属 AI 服务，以获得更稳定、低延迟的体验。',
+      '当前未配置个人 AI 服务，发送后会返回配置错误。' +
+        '请前往「配置中心 → AI 服务」填写服务商、Base URL、模型与 API Key。',
     );
   }
   if (searchCfg?.apiKey) {
@@ -1423,6 +1428,9 @@ onMounted(async () => {
   globalThis.addEventListener('mousedown', handleAdvancedOutsideClick, true);
   // FR-RM-09：注册 pagehide 最佳努力落盘（刷新/关闭标签页时持久化中间态）
   window.addEventListener('pagehide', flushPersistOnHide);
+  // 首屏聚焦主输入框：进入问答页即可直接输入；移动端壳在 MobileQuery 内单独处理。
+  await nextTick();
+  queryInputRef.value?.focus?.();
 });
 
 onBeforeUnmount(() => {
@@ -1467,12 +1475,12 @@ onBeforeUnmount(() => {
         <div v-if="store.messages.length === 0 && !store.streamingAnswer" class="chat-empty">
 <p class="empty-tip">还没有对话，试试问个问题吧</p>
           <div class="empty-suggestions">
-            <span class="suggestion-chip" @click="inputQuestion = '什么是 LLM Wiki？'">
+            <button type="button" class="suggestion-chip" @click="applySuggestion('什么是 LLM Wiki？')">
               什么是 LLM Wiki？
-            </span>
-            <span class="suggestion-chip" @click="inputQuestion = '知识库中有哪些页面？'">
+            </button>
+            <button type="button" class="suggestion-chip" @click="applySuggestion('知识库中有哪些页面？')">
               知识库中有哪些页面？
-            </span>
+            </button>
           </div>
         </div>
 
@@ -1526,16 +1534,18 @@ onBeforeUnmount(() => {
               <div v-if="msg.followups && msg.followups.length > 0" class="msg-followups">
                 <span class="followups-label">{{ FOLLOWUP_LABEL }}</span>
                 <div class="followups-track">
-                  <span
+                  <button
                     v-for="(f, i) in msg.followups"
                     :key="i"
+                    type="button"
                     class="followup-chip"
-                    @click="inputQuestion = f"
+                    :title="`点击继续追问：${f}`"
+                    @click="applySuggestion(f)"
                   >
                     {{ f }}
                     <!-- F-3.12 CSS tooltip：hover 200ms 内淡入，无需 JS 库 -->
-                    <span class="chip-tooltip">点击继续追问</span>
-                  </span>
+                    <span class="chip-tooltip" aria-hidden="true">点击继续追问</span>
+                  </button>
                 </div>
               </div>
               <RefsList v-if="normalizeRefs(msg.refs).length > 0" :refs="normalizeRefs(msg.refs)" />
@@ -1670,6 +1680,7 @@ onBeforeUnmount(() => {
           >{{ qr }}</button>
         </div>
         <el-input
+          ref="queryInputRef"
           v-model="inputQuestion"
           type="textarea"
           :rows="1"
@@ -2152,23 +2163,31 @@ onBeforeUnmount(() => {
 }
 
 .suggestion-chip {
+  appearance: none;
   padding: 8px 16px;
   background: var(--accent-purple-a08, rgba(176, 38, 255, 0.08));
   border: 1px solid var(--purple-readable);
   border-radius: var(--radius-pill);
   font-size: 13px;
+  line-height: 1.4;
   color: var(--text-base);
   cursor: pointer;
   transition: all 0.3s ease;
   font-family: var(--font-body);
 }
 
-.suggestion-chip:hover {
+.suggestion-chip:hover,
+.suggestion-chip:focus-visible {
   background: var(--accent-purple-a18, rgba(176, 38, 255, 0.18));
   border-color: var(--purple-readable, var(--neon-purple));
   color: var(--purple-readable, var(--accent-readable, var(--neon-cyan, #00f5ff)));
   transform: translateY(-2px);
   box-shadow: var(--glow-purple);
+}
+.suggestion-chip:focus-visible {
+  /* 焦点环跟随当前可读前景（上面已把 color 切到紫 readable），不额外引入描边 token 消费点。 */
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .msg-row {
@@ -2436,6 +2455,7 @@ onBeforeUnmount(() => {
 
 /* F-3.12 chip：nowrap 保证 chip 内文字不换行，track 才能横向滚动 */
 .followup-chip {
+  appearance: none;
   position: relative;
   flex-shrink: 0;
   white-space: nowrap;
@@ -2444,16 +2464,23 @@ onBeforeUnmount(() => {
   border: 1px solid var(--accent-readable);
   border-radius: var(--radius-pill);
   font-size: 11px;
+  line-height: 1.4;
   color: var(--accent-readable, var(--neon-cyan, #00f5ff));
   font-family: var(--font-mono);
   cursor: pointer;
   transition: all 0.25s;
 }
 
-.followup-chip:hover {
+.followup-chip:hover,
+.followup-chip:focus-visible {
   background: var(--accent-cyan-a18, rgba(0, 245, 255, 0.18));
   border-color: var(--accent-readable, var(--neon-cyan, #00f5ff));
   transform: translateY(-1px);
+}
+.followup-chip:focus-visible {
+  /* 与 suggestion-chip 同口径：焦点环用当前可读前景，防止新增审计描边消费点。 */
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 /* F-3.12 CSS tooltip：hover 200ms 内淡入，无需 JS 库
@@ -2759,6 +2786,21 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* 1024px 等窄桌面下左侧工具栏会多于可用宽度：让工具栏自己收缩并横向滚动，
+     而不是把发送按钮顶出输入框/卡片。右侧 CTA 必须始终完整可见。 */
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* InputToolbar 根节点默认 min-width:auto，会以内容宽度拒绝收缩；显式归零后
+   其内部 overflow-x:auto 才会生效。滚动条隐藏，避免在 44px 按钮行里多出一条横条。 */
+.left-buttons :deep(.input-toolbar) {
+  min-width: 0;
+  flex-shrink: 1;
+  scrollbar-width: none;
+}
+.left-buttons :deep(.input-toolbar::-webkit-scrollbar) {
+  display: none;
 }
 
 /* 右侧按钮组：模型选择下拉条 + 发送按钮同行紧贴 */
@@ -3264,6 +3306,23 @@ onBeforeUnmount(() => {
 }
 .video-download-link:hover {
   text-decoration: underline;
+}
+
+/* 窄桌面（1024 仍保留左侧导航，实际聊天区比 900 更窄）：收紧卡片内边距，
+   把空间让给聊天正文与输入行；输入行同时由 .left-buttons 收缩兜底。 */
+@media (max-width: 1100px) {
+  .query-card {
+    padding: 16px 20px;
+  }
+  /* 1024 且侧栏展开时，6 个 32px 工具 + 间距总共 232px，超出工具栏约 16px；
+     769 边界超出约 27px。把图标胶囊从 32px 收到 30px、间距 8→4，
+     六枚工具即可完整显示，避免最后一枚「翻译」被裁成半颗。 */
+  .left-buttons :deep(.input-toolbar) {
+    gap: 4px;
+  }
+  .left-buttons :deep(.tool-chip.icon-only) {
+    padding: 8px 7px;
+  }
 }
 </style>
 

@@ -53,4 +53,15 @@ describe('query store 气泡轮集成', () => {
     expect(store.messages[0]?.status).toBe('error');
     expect(store.currentTurn?.outcome).toBe('error');
   });
+
+  it('首字节前失败也必须落一条错误消息，避免只闪 Toast、刷新后无失败记录', () => {
+    const store = useQueryStore();
+    store.beginStreaming();
+    expect(store.currentTurn?.blocks).toHaveLength(0);
+    store.handleError('HTTP 400: 请先配置个人 AI');
+    expect(store.messages).toHaveLength(1);
+    expect(store.messages[0]?.role).toBe('assistant');
+    expect(store.messages[0]?.status).toBe('error');
+    expect(store.messages[0]?.content).toContain('[出错: HTTP 400');
+  });
 });

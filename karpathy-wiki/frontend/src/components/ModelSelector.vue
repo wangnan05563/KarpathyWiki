@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useModelStore } from '../stores/model';
 import { useQueryStore } from '../stores/query';
 import { useAuthStore } from '../stores/auth';
 import { loadAiUserConfigForPreset, saveAiUserConfigForPreset } from '../services/userConfig';
-import { AUTO_MODEL } from '../utils/autoModel';
+import { AUTO_MODEL, resolveAutoPresetForUser } from '../utils/autoModel';
 import { openConfigTab } from '../utils/nav';
 import type { LlmPreset } from '../types';
 
@@ -74,12 +74,47 @@ function itemProvider(preset: LlmPreset): string {
   return preset.label;
 }
 
-// T02463（Q9/R-C3-3）：当前模型来源——用户已配置个人 BYOK(API Key) 为「个人」，
-// 否则实际走管理员「共享 AI」(apiKeySet 由服务端 /api/ai/config 返回)。用于触发器常驻展示来源。
-const modelSourceType = computed<'personal' | 'shared'>(() =>
-  store.apiKeySet ? 'personal' : 'shared',
+// 当前模型来源必须按「当前用户在所选预设上的 BYOK 配置」判断，而不是服务端是否存在全局 key。
+// 问答接口已改为纯 BYOK：服务端 apiKeySet 真不代表当前用户能用；此前据此显示「个人/共享」
+// 会让未配置用户先看到「个人」，发送后才被后端 400 拒绝。
+const personalKeySet = ref(false);
+
+async function refreshPersonalSource() {
+  const requestedKey = store.selectedPresetKey;
+  const userId = authStore.user?.id || 'guest';
+  try {
+    if (requestedKey === AUTO_MODEL) {
+      const resolved = await resolveAutoPresetForUser(userId, store.presets);
+      // 异步读取期间用户可能已切换预设；只允许最新一次请求回写来源徽标。
+      if (store.selectedPresetKey !== requestedKey) return;
+      personalKeySet.value = Boolean(resolved.config?.apiKey?.trim());
+      return;
+    }
+    const preset = store.presets.find(p => p.key === requestedKey);
+    const cfg = await loadAiUserConfigForPreset(userId, requestedKey, preset);
+    if (store.selectedPresetKey !== requestedKey) return;
+    personalKeySet.value = Boolean(cfg.apiKey?.trim());
+  } catch {
+    // 本地配置读取失败按未配置处理，不阻断模型切换 UI。
+    if (store.selectedPresetKey === requestedKey) personalKeySet.value = false;
+  }
+}
+
+watch(
+  [() => store.selectedPresetKey, () => store.presets.length, () => authStore.user?.id],
+  () => { void refreshPersonalSource(); },
+  { immediate: true },
 );
-const modelSourceLabel = computed(() => (store.apiKeySet ? '个人' : '共享'));
+
+const modelSourceType = computed<'personal' | 'unconfigured'>(() =>
+  personalKeySet.value ? 'personal' : 'unconfigured',
+);
+const modelSourceLabel = computed(() => (personalKeySet.value ? '个人' : '未配置'));
+const modelSourceTitle = computed(() =>
+  personalKeySet.value
+    ? '你个人配置的模型（BYOK）'
+    : '尚未配置个人 AI；发送问答会被后端拒绝，请到「配置中心 → AI 服务」填写 API Key',
+);
 
 onMounted(async () => {
   try {
@@ -155,6 +190,7 @@ async function selectRealModel(id: string) {
   const cfg = await loadAiUserConfigForPreset(uid, store.selectedPresetKey, preset);
   await saveAiUserConfigForPreset(uid, store.selectedPresetKey, { ...cfg, model: id });
   currentRealModel.value = id;
+  personalKeySet.value = Boolean(cfg.apiKey?.trim());
   store.currentModel = id;
   ElMessage.success(`已切换到 ${id}（已写入你的本地配置，问答将使用此模型）`);
 }
@@ -236,7 +272,7 @@ async function handleSelect(key: string) {
 // 切换成功提示：直接校验当前用户 BYOK llmConfig（本地命名空间），判断该切换对该用户
 // 是否真正生效——BYOK 用户的实际模型由其本地 llmConfig 决定，而非服务端全局预设。
 //   - 已配置 BYOK（apiKey 非空）：提示已使用用户自有配置；
-//   - 未配置 BYOK：提示将回退到全局模型，引导用户去「配置 / 我的」中填写 API Key。
+//   - 未配置 BYOK：问答接口会拒绝请求，提示用户先到「配置中心 → AI 服务」填写 API Key。
 async function showSwitchSuccess(key: string) {
   const preset = store.presets.find(p => p.key === key);
   const presetLabel = preset?.label ?? key;
@@ -251,7 +287,7 @@ async function showSwitchSuccess(key: string) {
   if (byokSet) {
     ElMessage.success(`已切换到 ${presetLabel}，已使用你的 BYOK 配置`);
   } else {
-    ElMessage.warning(`已切换到 ${presetLabel}，但未检测到你的 BYOK 配置，问答将使用全局模型`);
+    ElMessage.warning(`已切换到 ${presetLabel}，但未检测到你的 BYOK 配置；问答会返回配置错误，请先在「配置中心 → AI 服务」填写 API Key`);
   }
 }
 
@@ -298,7 +334,7 @@ async function onKeydown(e: KeyboardEvent) {
       @keydown="onKeydown"
     >
       <span class="ms-label">{{ collapsedLabel }}</span>
-      <span class="ms-source" :class="modelSourceType" :title="modelSourceType === 'personal' ? '你个人配置的模型（BYOK）' : '管理员共享 AI（未配置个人模型时生效）'">{{ modelSourceLabel }}</span>
+      <span class="ms-source" :class="modelSourceType" :title="modelSourceTitle">{{ modelSourceLabel }}</span>
       <svg class="ms-caret" viewBox="0 0 1024 1024" width="10" height="10" aria-hidden="true">
         <path fill="currentColor" d="M512 704 144 336a32 32 0 0 1 45.3-45.3L512 613.3 834.7 290.7A32 32 0 0 1 880 336z" />
       </svg>
@@ -415,7 +451,7 @@ async function onKeydown(e: KeyboardEvent) {
   border-color: var(--accent-readable, var(--neon-cyan, #00f5ff));
   background: rgba(0, 245, 255, 0.08);
 }
-.ms-source.shared {
+.ms-source.unconfigured {
   color: var(--text-soft, #888);
   border-color: var(--border-soft, #444);
   background: rgba(128, 128, 128, 0.08);
