@@ -1,6 +1,6 @@
 // T04449 口径推广·第三组：数据清洗页（DataClean.vue）+ 体检页（Health.vue）。
 // 与首组/第二组同一缺陷族：把为深色霓虹底设计的强调色基名直接写进 color / border(-color) / outline，
-// 在浅底主题上跌破 WCAG AA。本组覆盖两页全部 71 处「基色当前景」消费点（清洗页 34 + 体检页 37），
+// 在浅底主题上跌破 WCAG AA。本组覆盖两页全部 74 处「基色当前景」消费点（清洗页 37 + 体检页 37），
 // 其中包含 CSS 扫描看不见的模板内联 style（清洗页 3 处）——它们同样是用户可见文字。
 //
 // 口径边界（写清楚，避免下一组误判）：
@@ -72,6 +72,9 @@ const AUDIT: AuditRow[] = [
   { label: '清洗页·区块括号符', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
   { label: '清洗页·重复对标题 A', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
   { label: '清洗页·重复对标题 B', fg: 'var(--pink-readable)', bg: CARD, kind: 'text' },
+  // T0db1cda：重复对新增路径行，青/粉各一处，落在卡片面
+  { label: '清洗页·重复对路径 A', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
+  { label: '清洗页·重复对路径 B', fg: 'var(--pink-readable)', bg: CARD, kind: 'text' },
   { label: '清洗页·相似度数值', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
   { label: '清洗页·分组序号', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
   { label: '清洗页·分组体积', fg: 'var(--pink-readable)', bg: CARD, kind: 'text' },
@@ -94,6 +97,8 @@ const AUDIT: AuditRow[] = [
   { label: '清洗页·AI 分组代表页（淡青 tint 面）', fg: 'var(--accent-readable)', bg: 'var(--accent-cyan-a10, rgba(0, 255, 200, 0.1))', kind: 'text' },
   // T04554：错位页因坏 frontmatter 导致落点不确定的提示
   { label: '清洗页·错位页元信息解析失败提示（红族）', fg: 'var(--pink-readable)', bg: CARD, kind: 'text' },
+  // T0db1cda：移动端清洗卡描边（紫族，落在场景底）
+  { label: '清洗页·移动端清洗卡描边（紫族）', fg: 'var(--purple-readable)', bg: 'var(--bg-scene)', kind: 'ui' },
   // —— 体检页（30，含 T04460 转真的 2 处琥珀前景 + T04563 的需人工处理提示）——
   { label: '体检页·主按钮 hover 描边', fg: 'var(--accent-readable)', bg: CARD, kind: 'ui' },
   { label: '体检页·主按钮 hover 文字', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
@@ -156,11 +161,11 @@ describe('T04449 推广第三组：清洗页/体检页前景逐主题达标', ()
   });
 
   it('清单规模与两页实现严格对齐（防止清单与代码脱钩空转）', () => {
-    expect(AUDIT.length).toBe(71);
+    expect(AUDIT.length).toBe(74);
     const dc = readFileSync(join(ROOT, FILES[0]), 'utf8');
     const he = readFileSync(join(ROOT, FILES[1]), 'utf8');
     // T04468 起计数含描边账（DataClean 16 / Health 22 处 tint 描边接入 readable）
-    expect(readableRefCount(dc), 'DataClean.vue 的 readable 消费点数与登记值不一致').toBe(50);
+    expect(readableRefCount(dc), 'DataClean.vue 的 readable 消费点数与登记值不一致').toBe(53);
     expect(readableRefCount(he), 'Health.vue 的 readable 消费点数与登记值不一致').toBe(59);
   });
 
