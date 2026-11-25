@@ -112,7 +112,7 @@ const icons: Record<TabKey, string> = {
          队列/进度等本地状态不丢失（播放中切页保持播放状态）。其余 Tab 仍用 v-if。 -->
     <main class="mobile-content">
       <!-- T02914：功能入口打开时整体替换为桌面视图（含返回条），原 Tab 视图不销毁状态 -->
-      <section v-if="featureView" class="mobile-feature">
+      <section v-if="featureView" class="mobile-feature" :class="`mobile-feature--${featureView}`">
         <div class="mf-topbar">
           <button class="mf-back" type="button" aria-label="返回" @click="featureView = null">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -196,6 +196,35 @@ const icons: Record<TabKey, string> = {
   overflow: hidden;
 }
 
+/* 移动功能页内挂载的是桌面视图，桌面主题的玻璃面 token（--bg-card 等）
+   在移动壳里仍会透出：glass 主题根节点没有 theme-light，light-business 的白底
+   --bg-card 会把卡片压成白底，与 --m-text 浅色文字叠成 1.1:1。
+   这里只收敛技能管理视图（mobile-feature--skill）的桌面玻璃面变量到移动壳当前的
+   --m-* 面；其他功能页保持原样，避免未回归的页面被顺带改色。 */
+.mobile-root .mobile-feature--skill {
+  --bg-card: var(--m-surface);
+  --bg-card-solid: var(--m-surface);
+  --bg-glass: var(--m-bg-soft);
+  --border-glass: 1px solid var(--m-border);
+  --glow-soft: none;
+  --blur: none;
+  /* 文本 token 也跟随移动壳：glass 是深色面，桌面 light-business 的 #111/#5f646b
+     会在深色卡片上变成 1.3~1.9:1；light 皮肤下这组值仍解析为深色文本。 */
+  --text-primary: var(--m-text);
+  --text-bright: var(--m-text);
+  --text-base: var(--m-text);
+  --text-soft: var(--m-text-2);
+  --text-muted: var(--m-text-2);
+  --text-dim: var(--m-text-3);
+}
+
+/* product/creative 的 --danger-readable 是给暗底用的浅红（#ff8a80），
+   在移动浅白面上错误标题仅 2.28:1；功能页内换成移动危险色（#c62828，5.62:1）。 */
+html[data-theme="product"] .mobile-root.theme-light .mobile-feature--skill,
+html[data-theme="creative"] .mobile-root.theme-light .mobile-feature--skill {
+  --danger-readable: var(--m-danger);
+}
+
 .mf-topbar {
   flex-shrink: 0;
   display: flex;
@@ -219,8 +248,11 @@ const icons: Record<TabKey, string> = {
   font-size: 14px;
   font-weight: 600;
   padding: 6px 8px;
+  min-height: 44px;
+  min-width: 44px;
   border-radius: 8px;
   cursor: pointer;
+  touch-action: manipulation;
   font-family: var(--m-font);
   -webkit-tap-highlight-color: transparent;
 }

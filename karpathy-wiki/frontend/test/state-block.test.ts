@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mount, type ComponentMountingOptions } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import StateBlock from '../src/components/StateBlock.vue';
+import { ROOT } from './helpers/contrast';
 
 // T02476（PRD X2 / X8）：StateBlock 是全站加载态与空态的单一实现。
 // 这里锁两件事：
@@ -80,5 +83,33 @@ describe('StateBlock 三态契约（PRD X2）', () => {
     const w = mountStateBlock({ state: 'loading', compact: true, loadingText: '正在加载章节…' });
     expect(w.classes()).toContain('is-compact');
     expect(w.text()).toContain('正在加载章节…');
+  });
+
+  it('empty：标题与描述使用随主题定义的高对比 token，不继承深色根变量', () => {
+    // 回归背景：portfolio / macaron / enterprise / ecommerce 只覆盖 --text-bright / --text-soft，
+    // 未覆盖 --text-primary / --text-muted；空态标题曾因此继承根变量 #f3e9ff，在浅色卡片上只有 1.17:1。
+    const sfc = readFileSync(join(ROOT, 'src/components/StateBlock.vue'), 'utf8');
+    expect(sfc).toContain('color: var(--text-bright, var(--text-primary, var(--text-muted)))');
+    expect(sfc).toContain('color: var(--text-soft, var(--text-muted))');
+  });
+
+  it('mobile：variant=mobile 为三态加 is-mobile 皮肤类', () => {
+    const loading = mountStateBlock({ state: 'loading', variant: 'mobile' });
+    expect(loading.classes()).toContain('is-mobile');
+    const error = mountStateBlock({ state: 'error', variant: 'mobile' });
+    expect(error.classes()).toContain('is-mobile');
+  });
+
+  it('mobile error：错误标题用更高特异性 --m-danger 覆盖移动标题色', () => {
+    const sfc = readFileSync(join(ROOT, 'src/components/StateBlock.vue'), 'utf8');
+    expect(sfc).toContain(".state-block.is-mobile[role='alert'] .state-title");
+    expect(sfc).toContain('color: var(--m-danger, #c62828)');
+  });
+
+  it('mobile error：重试按钮内联使用 --m-surface / --m-primary，防止主题 el-button 覆盖', () => {
+    const sfc = readFileSync(join(ROOT, 'src/components/StateBlock.vue'), 'utf8');
+    expect(sfc).toContain(":style=\"variant === 'mobile' ? mobileRetryStyle : undefined\"");
+    expect(sfc).toContain('var(--m-surface, #ffffff) !important');
+    expect(sfc).toContain('var(--m-primary, #1554d1) !important');
   });
 });

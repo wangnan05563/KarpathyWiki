@@ -22,6 +22,15 @@ if (!fs.existsSync(path.join(src, 'index.js'))) {
   process.exit(1);
 }
 
+// tsc 只写 JS/d.ts，不会复制 package.json；release/harness 缺 {"type":"module"}
+// 时 Node 会按 CommonJS 解析 index.js，tsx 导入 @wiki/harness 会报
+// “does not provide an export named 'Harness'”。每次构建都补写，避免清空 release 后复发。
+const pkg = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
+fs.writeFileSync(
+  path.join(src, 'package.json'),
+  `${JSON.stringify({ name: pkg.name, version: pkg.version, type: 'module', main: 'index.js' }, null, 2)}\n`,
+);
+
 function removeLinkOrEmptyDir(target) {
   let stat;
   try {

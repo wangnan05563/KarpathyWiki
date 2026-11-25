@@ -128,7 +128,9 @@ describe('MobileShell 功能视图承载（T02914）', () => {
     const skillEntry = w.findAll('.mme-feature-item').find((i) => i.text().includes('技能管理'))!;
     expect(skillEntry, 'admin 应看到技能管理入口').toBeTruthy();
     await skillEntry.trigger('click');
-    expect(w.find('.mobile-feature').exists()).toBe(true);
+    const feature = w.find('.mobile-feature');
+    expect(feature.exists()).toBe(true);
+    expect(feature.classes()).toContain('mobile-feature--skill');
     expect(w.find('.mf-title')!.text()).toBe('技能管理');
     expect(w.find('.stub-view-skill').exists()).toBe(true);
     expect(w.find('.stub-query').exists()).toBe(false);
@@ -172,6 +174,14 @@ describe('T02914 源码守护（错指引不回潮）', () => {
     }
     expect(src).toMatch(/v-show="activeTab === 'listen' && !featureView"/);
     expect(src).toContain('@click="onTab(tab.key)"');
+  });
+
+  it('技能功能视图在所有移动主题下把桌面卡片面映射到 --m-surface（glass 不允许白底白字）', () => {
+    const src = read('../src/components/mobile/MobileShell.vue');
+    expect(src).toMatch(/\.mobile-root \.mobile-feature--skill\s*\{/);
+    expect(src).toContain('--bg-card: var(--m-surface)');
+    expect(src).toContain('--text-bright: var(--m-text)');
+    expect(src).toContain('--text-soft: var(--m-text-2)');
   });
 
   it('MobileMe 的 health 入口复用桌面同一权限点，不新建白名单', () => {

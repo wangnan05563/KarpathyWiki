@@ -22,9 +22,7 @@ function extractHttpStatus(message: string): number | null {
 
 export function apiErrorMessage(action: string, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  const isNetworkError = message.includes('Failed to fetch')
-    || message.includes('NetworkError')
-    || message.includes('ERR_CONNECTION');
+  const isNetworkError = /failed to fetch|load failed|networkerror|err_connection/i.test(message);
   if (isNetworkError) {
     return `${action}：后端服务未运行，请启动 karpathy-wiki.exe 后再试。`;
   }

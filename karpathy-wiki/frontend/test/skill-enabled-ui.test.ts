@@ -3,7 +3,7 @@
 // 工单第 3 条要求「列表页每项显式状态标识，禁用时页头『可用技能数』同步下降，
 // 不得只改图标不改计数」。本文件按真实渲染断言三件事：
 //   ① 页头出现「可用技能」且数值 = 启用条目数（不是总数）；
-//   ② 禁用条目在列表里可见、有文字状态、整行降透明度；
+//   ② 禁用条目在列表里可见、有文字状态、不被过滤（视觉弱化仅作用于图标）；
 //   ③ 开关走 PATCH 且不做乐观更新——服务端失败时计数与状态都不许先翻。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -74,7 +74,7 @@ describe('页头「可用技能」计数', () => {
 });
 
 describe('列表状态标识', () => {
-  it('禁用条目可见、有文字状态、整行降透明度', async () => {
+  it('禁用条目可见、有文字状态、不被过滤', async () => {
     const wrapper = await mountPage();
     const items = wrapper.findAll('.skill-item');
     expect(items).toHaveLength(2); // 禁用的不能被过滤掉，否则没有再次启用的入口

@@ -15,6 +15,15 @@ import { Loading } from '@element-plus/icons-vue';
 type StateKind = 'ready' | 'loading' | 'empty' | 'error';
 type StateVariant = 'desktop' | 'mobile';
 
+// 移动错误态重试：Element Plus 的按钮皮肤会带主题的 --el-button-* 配色，
+// 部分主题还会用 !important 直接压 .el-button 的底色/文字；内联样式必须带
+// !important 才能保证最终色，否则 glass 深色面会出现白字浅底。
+const mobileRetryStyle =
+  'background: var(--m-surface, #ffffff) !important; ' +
+  'color: var(--m-primary, #1554d1) !important; ' +
+  'border-color: var(--m-border-2, #e2e4e8) !important; ' +
+  'box-shadow: none !important;';
+
 const props = withDefaults(
   defineProps<{
     state: StateKind;
@@ -73,7 +82,7 @@ defineEmits<{ (e: 'retry'): void }>();
   >
     <p class="state-title">{{ errorText }}</p>
     <div class="state-action">
-      <el-button class="neon-btn secondary state-retry" size="small" :icon="Loading" @click="$emit('retry')">{{ retryLabel }}</el-button>
+      <el-button class="neon-btn secondary state-retry" size="small" :icon="Loading" :style="variant === 'mobile' ? mobileRetryStyle : undefined" @click="$emit('retry')">{{ retryLabel }}</el-button>
     </div>
   </div>
 
@@ -88,7 +97,7 @@ defineEmits<{ (e: 'retry'): void }>();
   gap: 6px;
   padding: 18px 12px;
   text-align: center;
-  color: var(--text-muted);
+  color: var(--text-soft, var(--text-muted));
 }
 .state-block.is-compact {
   flex-direction: row;
@@ -109,7 +118,7 @@ defineEmits<{ (e: 'retry'): void }>();
   margin: 0;
   font-size: 14px;
   font-weight: 700;
-  color: var(--text-primary, var(--text-muted));
+  color: var(--text-bright, var(--text-primary, var(--text-muted)));
 }
 .state-desc {
   margin: 0;
@@ -134,6 +143,10 @@ defineEmits<{ (e: 'retry'): void }>();
 .state-block.is-mobile .state-title {
   color: var(--m-text, #111111);
   font-size: 15px;
+}
+/* L2：移动皮肤下错误态标题不能被上一条 --m-text 覆盖；用更高特异性回到移动危险色 */
+.state-block.is-mobile[role='alert'] .state-title {
+  color: var(--m-danger, #c62828);
 }
 .state-block.is-mobile .state-desc,
 .state-block.is-mobile .state-text {
