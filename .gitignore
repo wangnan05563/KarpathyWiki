@@ -81,6 +81,8 @@ logs/
 temp_*.ps1
 tmp_*.ps1
 _debug_*.py
+# API 跑批/探针批次脚本（api-r7.cmd 等，本地一次性调试入口）
+/api-r*.cmd
 # 根目录调试截图
 verify-help-*.png
 debug_*.png
@@ -98,6 +100,9 @@ tooling/scripts/wiki-toc-verify-*.png
 **/perf-tests/results/
 
 # ---------- 运行时状态 ----------
+# 根目录 data/：与 karpathy-wiki/data 同源的本地运行数据，含 users.json、SQLite 索引
+# 及 cloudflared/cpolar 等 284MB 可重建二进制；仓库中无已跟踪文件，整体不入库
+/data/
 # harness 执行状态文件，属本地运行产物（任意深度，含 wiki-harness/.harness）
 **/.harness/
 # PID 文件（运行时标识进程 ID）

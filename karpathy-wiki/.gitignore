@@ -80,6 +80,18 @@ data/audit.log
 data/config.json
 
 # ---------- 一次性脚本与测试证据 ----------
+# UI 巡检/构建轮次的一次性脚本、退出码与输出（build-r*/test-*/vite-r*，可重建，不入库）
+frontend/build-*.cmd
+frontend/build-vite-*.cmd
+frontend/test-*.cmd
+frontend/vite-*.cmd
+frontend/*.done
+frontend/*.err
+frontend/*.exit
+# R14 探针脚本与命令输出捕获（本地调试留痕，不属于产品源码）
+api/probe-*
+api/src/workflows/probe-*
+api/console.error*
 # 测试截图与一次性测试脚本
 scripts/test_screenshots/
 scripts/test_*.ps1
