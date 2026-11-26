@@ -3,7 +3,7 @@
 // 复用 useCompileStore 的状态机（prepareCompile + handleEvent）维护进度/时间线/生成页面，
 // 自行消费 /api/compile 的 SSE 流（经 apiFetch 注入 Bearer token）。
 // 三种投递方式：链接(url) / 文字(text) / 文件(file，multipart)。
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { apiFetch, API_BASE } from '../../utils/apiBase';
 import { useCompileStore } from '../../stores/compile';
 import type { IngestPayload } from '../../types';
@@ -20,12 +20,45 @@ const formErr = ref('');
 
 let abortCtl: AbortController | null = null;
 
-const ALLOWED_EXT = '.md,.txt,.pdf,.html,.json,.docx,.xlsx,.pptx,.doc,.xls';
+const MAX_FILE_SIZE_MB = 10;
+// 与桌面端 /config 的 batch.allowedExtensions 默认集合保持一致（含可转写的常见音频）
+const ALLOWED_EXTENSIONS = [
+  'md', 'txt', 'pdf', 'html', 'json', 'docx', 'xlsx', 'pptx', 'doc', 'xls',
+  'mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'webm',
+];
+const ALLOWED_EXT = ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(',');
+
+watch(mode, () => {
+  formErr.value = '';
+});
+
+function extensionOf(name: string): string {
+  return name.split('.').pop()?.toLowerCase() ?? '';
+}
+
+function validateFile(file: File): string {
+  if (!ALLOWED_EXTENSIONS.includes(extensionOf(file.name))) return '不支持该文件类型，请查看下方支持列表';
+  if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) return `文件大小超过 ${MAX_FILE_SIZE_MB}MB 上限`;
+  return '';
+}
 
 function onFileChange(e: Event) {
   const target = e.target as HTMLInputElement;
-  selectedFile.value = target.files && target.files.length ? target.files[0] : null;
+  const file = target.files && target.files.length ? target.files[0] : null;
   formErr.value = '';
+  if (!file) {
+    selectedFile.value = null;
+    return;
+  }
+  const err = validateFile(file);
+  if (err) {
+    selectedFile.value = null;
+    formErr.value = err;
+    // 清空原生 input，允许用户重新选择同一个文件
+    target.value = '';
+    return;
+  }
+  selectedFile.value = file;
 }
 
 /** 解析单行 SSE 并转发给 store */
@@ -101,20 +134,30 @@ async function runCompile(payload: IngestPayload) {
 
 function submit() {
   if (store.isCompiling) return;
+  // 文件模式先判空：保留 onFileChange 给出的精确原因，避免被“请选择文件”覆盖
+  if (mode.value === 'file') {
+    if (!selectedFile.value) {
+      if (!formErr.value) formErr.value = '请选择文件';
+      return;
+    }
+    formErr.value = '';
+    const err = validateFile(selectedFile.value);
+    if (err) { formErr.value = err; return; }
+    const fd = new FormData();
+    fd.append('file', selectedFile.value, selectedFile.value.name);
+    void runCompile(fd);
+    return;
+  }
   formErr.value = '';
   if (mode.value === 'url') {
     const c = urlInput.value.trim();
     if (!c) { formErr.value = '请输入链接'; return; }
+    if (!/^https?:\/\/[^\s]+$/i.test(c)) { formErr.value = '链接必须以 http:// 或 https:// 开头'; return; }
     void runCompile({ type: 'url', content: c });
-  } else if (mode.value === 'text') {
+  } else {
     const c = textInput.value.trim();
     if (!c) { formErr.value = '请输入内容'; return; }
     void runCompile({ type: 'text', content: c });
-  } else {
-    if (!selectedFile.value) { formErr.value = '请选择文件'; return; }
-    const fd = new FormData();
-    fd.append('file', selectedFile.value, selectedFile.value.name);
-    void runCompile(fd);
   }
 }
 
@@ -201,10 +244,10 @@ function openPage(path: string) {
           @change="onFileChange"
         />
         <span v-if="selectedFile" class="mi-file-name">{{ selectedFile.name }}</span>
-        <span v-else class="mi-hint">支持 md/txt/pdf/html/json/docx/xlsx/pptx 等</span>
+        <span v-else class="mi-hint">支持 md / txt / pdf / html / json / Office 文档及常见音频，单文件 ≤ {{ MAX_FILE_SIZE_MB }}MB</span>
       </label>
 
-      <p v-if="formErr" class="mi-form-err">{{ formErr }}</p>
+      <p v-if="formErr" class="mi-form-err" role="alert" aria-live="polite">{{ formErr }}</p>
 
       <button class="mi-submit" @click="submit">投递入库</button>
     </div>

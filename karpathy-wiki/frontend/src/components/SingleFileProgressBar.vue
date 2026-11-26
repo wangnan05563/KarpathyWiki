@@ -146,9 +146,10 @@ const hasTotalElapsed = computed(() => store.totalElapsedMs > 0);
       </div>
     </div>
 
-    <!-- 进度条本体：el-progress 内置条纹流动动画 -->
+    <!-- 进度条本体：el-progress 内置条纹流动动画。
+         失败/取消态也要保留进度条（展示已完成阶段），不能落回 idle 空态。 -->
     <el-progress
-      v-if="store.progressPercentage > 0 || currentStatus === 'running'"
+      v-if="currentStatus !== 'idle'"
       :percentage="store.progressPercentage"
       :color="progressColor"
       :status="elProgressStatus"

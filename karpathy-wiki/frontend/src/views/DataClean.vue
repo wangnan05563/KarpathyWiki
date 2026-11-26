@@ -2398,7 +2398,7 @@ onMounted(() => loadPages());
   margin: -4px 0 12px;
   font-size: 12px;
   line-height: 1.6;
-  color: var(--el-color-warning-dark-2, var(--text-soft));
+  color: var(--warning-readable, var(--text-soft));
 }
 
 .ai-item-stats {

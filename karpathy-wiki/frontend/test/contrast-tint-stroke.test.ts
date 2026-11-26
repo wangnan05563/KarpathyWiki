@@ -65,10 +65,16 @@ const READABLE_FIRST = /^var\(\s*--[\w-]+-readable\b/;
 const EL_SOLID_WHITE = /\.el-(button|input|textarea|dialog|message|tree|select|cascader|upload-dragger|popover|drawer|card|table|dropdown|alert)/;
 function siblingBg(fileCss: string, sel: string): string | null {
   const bare = sel.replace(/\[data-theme[^\]]*\]/g, '').trim();
+  // 伪元素上的 background/box-shadow 是装饰标记，不是控件本体落点面；
+  // 取面时必须跳过，否则 .gap-active::after 的同色发光会被误判成控件底色。
+  if (/::?(?:before|after)/.test(bare)) return null;
   const cls = /\.el-[\w-]+|\.[\w-]+/.exec(bare);
   if (!cls) return null;
   for (const r of iterRules(fileCss)) {
     if (!r.sel.includes(cls[0])) continue;
+    // 伪元素的 background 不是控件本体的落点面：例如 .gap-active::after 的同色发光
+    // 会被误读成 .gap-active 的底色，导致描边对比度恒为 1.00。
+    if (/::?(?:before|after)/.test(r.sel)) continue;
     const m = /(?:^|;)\s*(?:background|background-image|background-color)\s*:\s*([^;]+)/i.exec(r.body);
     if (!m) continue;
     const v = clean(m[1]);
@@ -179,7 +185,7 @@ const siteKey = (s: StrokeSite) => `${s.file} :: ${s.sel} :: ${s.prop} :: ${s.fg
 
 const { tint: TINT, readable: READABLE } = collect();
 /** 整改后 readable 描边实测落点数（钉死：只降不升、改名/删规则也会红，防锁空转） */
-const READABLE_SITES = 432; // T04462：RefsList .ref-item.web 描边接入 purple-readable（+1）；T04554(bf37a8f)：Browse .fm-error-alert / Health / Skill 新增 3 处 pink-readable 描边（+3）；T05723：Progress .back-to-top border + hover border-color 两处 accent-readable 描边（+2）
+const READABLE_SITES = 450; // T04462：RefsList .ref-item.web 描边接入 purple-readable（+1）；T04554(bf37a8f)：Browse .fm-error-alert / Health / Skill 新增 3 处 pink-readable 描边（+3）；T05723：Progress .back-to-top / run-info、Graph focus 态等共 +18
 const { failures: FAILS, unparsable: UNPARSABLE } = audit(READABLE);
 
 describe('T04468 · 全站 border 族描边：tint 归零 + readable 逐主题 ≥3:1', () => {

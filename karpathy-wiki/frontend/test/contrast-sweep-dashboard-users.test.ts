@@ -90,9 +90,8 @@ const EXPECTED: Record<string, { n: number; readable: number; fam: Record<string
   'src/views/Dashboard.vue': { n: 6, readable: 10, fam: { accent: 4, pink: 2, purple: 4 }, tint: 0 },
   // T04904：`.role-guest` 原 `--text-dim` 压紫 a10 在 8 主题只有 2.06~3.29，改接紫 readable
   // → purple 家族 2→3、readable 总数 9→10（本行是本单唯一改动的账目，其余计数不动）。
-  // 用户页 UI 巡检：编辑弹窗新增可见守卫提示 `.guard-hint`，同样接 pink readable
-  // → pink 家族 3→4、readable 总数 10→11。
-  'src/views/Users.vue': { n: 6, readable: 11, fam: { accent: 4, pink: 4, purple: 3 }, tint: 0 },
+  // 用户页 UI 巡检：编辑弹窗守卫提示统一复用既有 `.field-error-text`，不再另立 pink readable 点。
+  'src/views/Users.vue': { n: 6, readable: 10, fam: { accent: 4, pink: 3, purple: 3 }, tint: 0 },
 };
 
 /** 改前/改后对照用：12 个消费点的裸基色表达式（与 AUDIT 前 12 行一一对应） */

@@ -1327,7 +1327,7 @@ onBeforeUnmount(() => {
 }
 
 .toc-item:hover {
-  background: var(--bg-hover, rgba(128, 128, 128, 0.08));
+  background: rgba(128, 128, 128, 0.08);
   color: var(--text-bright);
 }
 

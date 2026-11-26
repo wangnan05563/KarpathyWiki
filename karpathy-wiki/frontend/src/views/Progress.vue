@@ -104,11 +104,8 @@ const store = useCompileStore();
 const logDialogVisible = ref(false);
 const viewingRunId = ref<string>('');
 
-const robotMood = computed<string>(() => {
-  if (store.dedupeMessage) return 'deduped';
-  if (store.errorMessage) return 'sad';
-  if (store.isDone) return 'happy';
-  return 'thinking';
+onBeforeUnmount(() => {
+  unbindScrollHost();
 });
 
 // T04508：批量快照的「已中断」标识改由 store 持有（切页卸载组件不再丢），
@@ -119,6 +116,15 @@ const batchInterrupted = computed(() => store.batchInterrupted);
 
 const showRunsList = computed(() => !store.isCompiling && !store.isDone && !store.errorMessage && !store.isCancelled && !batchInterrupted.value);
 
+const robotMood = computed<string>(() => {
+  if (store.dedupeMessage) return 'deduped';
+  if (store.errorMessage) return 'sad';
+  if (store.isCancelled) return 'cancelled';
+  if (store.isDone) return 'happy';
+  if (showRunsList.value && store.runs.length > 0) return 'history';
+  return 'thinking';
+});
+
 // T02475（PRD X1/N5）：菜单名 = 页标题。原来 h2 整个是运行态四态文案（「准备就绪」/「编译完成」…），
 // 用户在页头读不到自己所在的功能名；状态降为标题右侧徽标，四态信息量不减。
 const headStatus = computed<{ text: string; tone: string }>(() => {
@@ -126,6 +132,7 @@ const headStatus = computed<{ text: string; tone: string }>(() => {
   if (store.dedupeMessage) return { text: '已复用进行中的编译', tone: 'idle' };
   if (store.isDone) return { text: '编译完成', tone: 'success' };
   if (store.errorMessage) return { text: '编译失败', tone: 'danger' };
+  if (store.isCancelled) return { text: '编译已取消', tone: 'warning' };
   return { text: '准备就绪', tone: 'idle' };
 });
 
@@ -195,12 +202,29 @@ async function batchResumeFailed() {
 
 // T05723：返回顶部悬浮按钮——滚动超过阈值后出现，点击平滑回顶（长列表/复杂内容场景）
 const showBackToTop = ref(false);
+// 页面真正滚动的是壳层 main.content，不是 window；只监听 window 会让返回顶部按钮永不出现
+let scrollHost: HTMLElement | null = null;
 function onPageScroll(): void {
-  const y = window.scrollY || document.documentElement.scrollTop || 0;
+  const y = scrollHost?.scrollTop ?? (window.scrollY || document.documentElement.scrollTop || 0);
   showBackToTop.value = y > 240;
 }
+function bindScrollHost(): void {
+  scrollHost = document.querySelector<HTMLElement>('main.content');
+  scrollHost?.addEventListener('scroll', onPageScroll, { passive: true });
+  window.addEventListener('scroll', onPageScroll, { passive: true });
+  onPageScroll();
+}
+function unbindScrollHost(): void {
+  scrollHost?.removeEventListener('scroll', onPageScroll);
+  window.removeEventListener('scroll', onPageScroll);
+  scrollHost = null;
+}
 function scrollToTop(): void {
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (scrollHost) {
+    scrollHost.scrollTo({ top: 0, behavior: 'smooth' });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 // 用户主动取消编译（批量模式）：store.cancelCompile 负责中止在途流并落取消态
@@ -222,6 +246,7 @@ function handleSingleCancel() {
 }
 
 onMounted(() => {
+  bindScrollHost();
   // 加载 LLM 预设列表：编译失败时供用户快捷切换 provider
   loadLlmPresets();
   // T00329：加载当前生效模型名用于编译失败提示
@@ -279,13 +304,6 @@ onMounted(() => {
   } else {
     store.loadRuns();
   }
-  // T05723：返回顶部悬浮按钮的滚动监听
-  window.addEventListener('scroll', onPageScroll, { passive: true });
-  onPageScroll();
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('scroll', onPageScroll);
 });
 
 async function openLogDialog(run: RunSummary) {
@@ -303,12 +321,10 @@ function viewErrorLog() {
 }
 
 function formatTime(iso: string): string {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return iso;
-  }
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function runStatusType(status: string): 'success' | 'danger' | 'warning' {
@@ -365,6 +381,10 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
             <template v-else-if="robotMood === 'happy'">
               共生成 {{ store.generatedPages.length }} 个页面
             </template>
+            <template v-else-if="robotMood === 'history'">
+              共 {{ store.runs.length }} 条历史任务，点击任务可查看运行日志
+            </template>
+            <template v-else-if="robotMood === 'cancelled'">已取消编译，已完成阶段的成果会保留</template>
             <template v-else>{{ store.errorMessage }}</template>
           </p>
           <div v-if="store.errorMessage || store.lastErrorRetryable" class="head-error-actions">
@@ -393,10 +413,11 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
              与失败态的 current-model-bar 不同，这里无论编译成败都展示，便于用户随时核对当前生效模型 -->
         <div class="head-model" data-tip="编译当前使用的模型">
           <span class="head-model-label">当前模型：</span>
-          <code>{{ currentModel || '未加载' }}</code>
+          <code :title="currentModel || '未加载'">{{ currentModel || '未加载' }}</code>
         </div>
-        <!-- T05723：顶部常驻「返回历史编译任务」入口（编译进行中禁用，避免误重置在途任务） -->
-        <div class="head-actions">
+        <!-- T05723：顶部「返回历史编译任务」入口（编译进行中禁用，避免误重置在途任务）。
+             历史列表本身就在当前页展示时不再显示，避免出现「已经在这里，还要返回这里」的冗余入口。 -->
+        <div v-if="!showRunsList" class="head-actions">
           <IconActionButton
             name="返回历史编译任务"
             desc="回到历史编译任务列表"
@@ -482,8 +503,10 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
         </div>
       </div>
 
-      <!-- 单文件模式：可视化进度条 + 详细时间线 -->
-      <div v-else-if="!store.isBatchMode" class="single-view">
+      <!-- 单文件模式：可视化进度条 + 详细时间线。
+           仅在有实际编译态时渲染：历史列表态下 SingleFileProgressBar 的 idle 空态
+           （「等待编译开始 / 去投递资料」）会和下方历史任务重复，也误导用户以为没在编译。 -->
+      <div v-else-if="!store.isBatchMode && !showRunsList" class="single-view">
         <!-- §优化方案1：可视化进度条组件，展示百分比/总耗时/各阶段耗时明细 -->
         <SingleFileProgressBar @cancel="handleSingleCancel" />
 
@@ -663,7 +686,15 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
       </StateBlock>
       <div v-else class="runs-list">
           <div v-for="run in store.runs" :key="run.runId" class="run-item hover-glow">
-            <div class="run-info" @click="openLogDialog(run)">
+            <div
+              class="run-info"
+              role="button"
+              tabindex="0"
+              :aria-label="`查看运行 ${run.runId.slice(0, 8)} 的日志`"
+              @click="openLogDialog(run)"
+              @keydown.enter.prevent="openLogDialog(run)"
+              @keydown.space.prevent="openLogDialog(run)"
+            >
               <span class="run-id">{{ run.runId.slice(0, 8) }}</span>
               <el-tag :type="runStatusType(run.status)" size="small">{{ runStatusLabel(run.status) }}</el-tag>
               <span class="run-meta">步骤 {{ run.step }} · {{ run.tokenUsed }} tokens</span>
@@ -808,6 +839,10 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
   color: var(--on-badge-red-fg);
   background: var(--on-badge-red-bg);
 }
+.head-status.is-warning {
+  color: var(--on-badge-amber-fg);
+  background: var(--on-badge-amber-bg);
+}
 .head-status.is-idle {
   color: var(--text-muted, #9aa4b2);
   background: rgba(255, 255, 255, 0.05);
@@ -834,6 +869,8 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
   border-radius: var(--radius-pill);
   padding: 4px 14px;
   white-space: nowrap;
+  max-width: min(280px, 28vw);
+  min-width: 0;
 }
 
 .head-model-label {
@@ -846,6 +883,16 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
   font-size: 12px;
   font-family: var(--font-mono);
   color: var(--accent-readable, var(--neon-cyan));
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-info:focus-visible {
+  outline: 2px solid var(--accent-readable, var(--neon-cyan));
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 /* T05723：顶部操作区（常驻「返回历史编译任务」入口），与模型徽章对齐 */
@@ -1129,7 +1176,7 @@ function dotTypeOf(item: TimelineItem): 'primary' | 'success' | 'danger' | 'info
   background: var(--accent-purple-a05, rgba(176, 38, 255, 0.05));
   border: 1px solid var(--purple-readable);
   border-radius: var(--radius-card);
-  cursor: pointer;
+  cursor: default;
   transition: all 0.3s ease;
 }
 

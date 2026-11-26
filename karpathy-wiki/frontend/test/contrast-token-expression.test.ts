@@ -430,9 +430,9 @@ describe('T04529 · A 普查归宿锁', () => {
   //   消费点（说明文字 / 滑杆数值 / 分隔线 / 恢复默认按钮），全部取自既有族，FAMILIES 与 gap 族未变。
   // 体检中心 UI 优化后基线：2740 → 2752。分类快捷导航 + 空搜索中性态新增 12 条颜色 token
   //   消费点（chip 描边/悬停文字/计数底色、摘要空态渐变与描边），全部复用既有族，FAMILIES 与 gap 族未变。
-  it('A1 · 规模锁：193 族 / 2752 条消费点 / 36 个 gap 族（少一个族说明扫描口径退化，不是「更干净」）', () => {
+  it('A1 · 规模锁：193 族 / 2822 条消费点 / 36 个 gap 族（少一个族说明扫描口径退化，不是「更干净」）', () => {
     expect(FAMILIES.size).toBe(193);
-    expect(CENSUS_ROWS.length).toBe(2752);
+    expect(CENSUS_ROWS.length).toBe(2822);
     expect([...FAMILIES.values()].filter((f) => !declaredEverywhere(f.token)).length).toBe(36);
   });
 

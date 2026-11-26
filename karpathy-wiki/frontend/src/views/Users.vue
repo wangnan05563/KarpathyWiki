@@ -672,7 +672,7 @@ onBeforeUnmount(() => {
             :disabled="editEnableGuard.blocked"
             :title="editEnableGuard.reason"
           />
-          <span v-if="editEnableGuard.blocked" class="field-hint guard-hint">{{ editEnableGuard.reason }}</span>
+          <span v-if="editEnableGuard.blocked" class="field-hint field-error-text">{{ editEnableGuard.reason }}</span>
         </div>
         <div class="form-field">
           <label for="edit-password">新密码（留空表示不修改）</label>
@@ -1081,10 +1081,6 @@ onBeforeUnmount(() => {
 
 .field-error-text {
   font-size: 11px;
-  color: var(--pink-readable, var(--neon-magenta));
-}
-
-.guard-hint {
   color: var(--pink-readable, var(--neon-magenta));
 }
 

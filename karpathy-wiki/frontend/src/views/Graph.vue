@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { API_BASE, apiFetch } from '../utils/apiBase';
 import { topNGraphData } from '../utils/graphTopN';
-import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue';
+import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Lightning, Iphone, Link, Close, StarFilled, Document, Warning, Aim, MagicStick, Refresh, List, Share, Connection, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue';
 import { Network, type Options } from 'vis-network';
@@ -14,6 +14,8 @@ import { gotoView } from '../utils/nav';
 
 const containerRef = ref<HTMLDivElement | null>(null);
 const loading = ref(false);
+// 加载失败时保留页面级错误态，避免接口异常被空态「还没有图谱数据」误读
+const loadError = ref('');
 const nodeCount = ref(0);
 const edgeCount = ref(0);
 let network: Network | null = null;
@@ -27,10 +29,15 @@ const contextMenu = ref<{ visible: boolean; x: number; y: number; pagePath: stri
   y: 0,
   pagePath: '',
 });
+// 菜单键盘化：打开后焦点进入首项；Esc 关闭并回到触发点（画布）。
+const contextMenuRef = ref<HTMLDivElement | null>(null);
+const lastMenuTrigger = ref<HTMLElement | null>(null);
 // 推荐侧边栏：selectedPage 为空时侧边栏隐藏
 const selectedPage = ref<string>('');
 const recommendations = ref<RecommendedPage[]>([]);
 const recommendLoading = ref(false);
+// 推荐接口失败时在面板内显示可重试错误，而不是落回「没有找到相关页面」空态
+const recommendError = ref('');
 // 链接建立中的目标 path，用于按钮 loading 状态
 const linkingPath = ref<string>('');
 
@@ -43,6 +50,8 @@ const gapSuggestion = ref('');
 const gapFallback = ref(false);
 const gapInsufficient = ref<{ status: 'insufficient-data'; pageCount: number } | null>(null);
 const gapData = ref<GapData | null>(null);
+// 缺口接口失败时在面板内给出错误与重试入口，避免只剩一个空面板
+const gapError = ref('');
 
 // GET /api/graph/gaps 的「ok」分支形状，与后端 GapResult 对齐
 interface GapCommunity { paths: string[]; edgeCount: number }
@@ -92,6 +101,26 @@ const entityOnly = ref(false);
 // 提供「查看全图」开关在 Top-N 与全量之间切换。fullCount 记录过滤后的全量节点数（Top-N 之前），
 // 用于在精简态提示「已显示 X / 共 Y」。
 const DEFAULT_TOP_N = 70;
+// 慢请求兜底：图谱/推荐/缺口都走 apiFetch，超过时限需要一个可解释的错误，而不是无限 loading。
+const GRAPH_REQUEST_TIMEOUT_MS = 15_000;
+const PANEL_REQUEST_TIMEOUT_MS = 10_000;
+
+/** 浏览器支持 AbortSignal.timeout 时返回自动取消信号；旧环境降级为无超时。 */
+function requestTimeoutSignal(ms: number): AbortSignal | undefined {
+  if (typeof AbortSignal === 'undefined') return undefined;
+  const withTimeout = (AbortSignal as typeof AbortSignal & { timeout?: (ms: number) => AbortSignal }).timeout;
+  return typeof withTimeout === 'function' ? withTimeout(ms) : undefined;
+}
+
+/** 把 AbortError/TimeoutError 转成用户能理解的话，避免把 "signal is aborted" 直接展示。 */
+function describeRequestError(err: unknown, timeoutMs: number): string {
+  const name = (err as Error | undefined)?.name;
+  if (name === 'TimeoutError' || name === 'AbortError') {
+    return `请求超时（${Math.round(timeoutMs / 1000)} 秒），请检查网络后重试`;
+  }
+  return (err as Error | undefined)?.message || '未知错误';
+}
+
 const showAllGraph = ref(false);
 const fullCount = ref(0);
 
@@ -238,6 +267,11 @@ function rerenderFromCache() {
   const data = showAllGraph.value ? filtered : topNGraphData(filtered, DEFAULT_TOP_N);
   nodeCount.value = data.nodes.length;
   edgeCount.value = data.edges.length;
+  // 过滤后原选中节点可能已不在子图中，避免顶部操作仍指向不可见节点
+  if (selectedNode.value && !data.nodes.includes(selectedNode.value)) {
+    selectedNode.value = null;
+    nodeSearchText.value = '';
+  }
   if (isNarrowScreen.value || listView.value) {
     renderList(data);
   } else {
@@ -254,8 +288,10 @@ function toggleShowAllGraph() {
 // 加载图谱数据并渲染
 async function loadGraph() {
   loading.value = true;
+  loadError.value = '';
   try {
-    const res = await apiFetch(`${API_BASE}/graph`);
+    const signal = requestTimeoutSignal(GRAPH_REQUEST_TIMEOUT_MS);
+    const res = await apiFetch(`${API_BASE}/graph`, signal ? { signal } : undefined);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const raw: GraphData = await res.json();
     lastRaw = raw;
@@ -266,6 +302,11 @@ async function loadGraph() {
     const data = showAllGraph.value ? filtered : topNGraphData(filtered, DEFAULT_TOP_N);
     nodeCount.value = data.nodes.length;
     edgeCount.value = data.edges.length;
+    // 过滤后原选中节点可能已不在子图中，避免顶部操作仍指向不可见节点
+    if (selectedNode.value && !data.nodes.includes(selectedNode.value)) {
+      selectedNode.value = null;
+      nodeSearchText.value = '';
+    }
     // 窄屏或用户手动切换时用列表视图，否则用图谱
     if (isNarrowScreen.value || listView.value) {
       renderList(data);
@@ -273,7 +314,10 @@ async function loadGraph() {
       renderGraph(data);
     }
   } catch (err) {
-    ElMessage.error('加载图谱失败：' + (err as Error).message);
+    const message = describeRequestError(err, GRAPH_REQUEST_TIMEOUT_MS);
+    // 首屏失败没有旧图可看，必须落到错误态；刷新失败则保留旧图，只给轻提示
+    if (nodeCount.value === 0) loadError.value = `加载图谱失败：${message}`;
+    ElMessage.error('加载图谱失败：' + message);
   } finally {
     loading.value = false;
   }
@@ -321,6 +365,17 @@ function buildListData(data: GraphData): ListGroup[] {
   }));
 }
 
+// 目录的第二重编码：除颜色外再用描边虚实/粗细区分，避免 6px 节点只靠色相。
+// entities 实线、concepts 加粗实线、comparisons 长虚线、queries 点线、qa 短虚线、solutions 实线。
+const DIR_STROKE: Record<string, { width: number; dashes?: number[] }> = {
+  entities: { width: 2 },
+  concepts: { width: 3 },
+  comparisons: { width: 2, dashes: [6, 3] },
+  queries: { width: 2, dashes: [1, 2] },
+  qa: { width: 2, dashes: [3, 2] },
+  solutions: { width: 3 },
+};
+
 // 构建节点：根据降级级别调整样式，霓虹色 + 发光阴影；大图模式简化样式降低 GPU 开销
 function buildNodes(data: GraphData, huge: boolean, large: boolean) {
   // 提前计算节点尺寸，避免嵌套三元运算符
@@ -334,6 +389,7 @@ function buildNodes(data: GraphData, huge: boolean, large: boolean) {
     const label = parts[parts.length - 1]?.replace('.md', '') ?? path;
     const bg = getDirColors()[dir] ?? getThemeVar('--graph-comparisons-readable');
     const border = getDirBorders()[dir] ?? getThemeVar('--graph-comparisons-border-readable');
+    const stroke = DIR_STROKE[dir] ?? DIR_STROKE.entities;
     return {
       id: path,
       // 超大图隐藏标签，仅悬停显示，减少 DOM 开销
@@ -342,6 +398,10 @@ function buildNodes(data: GraphData, huge: boolean, large: boolean) {
       color: { background: bg, border: border, highlight: { background: border, border: bg } },
       shape: 'dot',
       size: nodeSize,
+      // 形状/描边编码：颜色之外再给一条不依赖色觉的区分线索。
+      // vis-network 会直接读 shapeProperties.borderDashes，不能整个省略（undefined 会在内部报错）。
+      borderWidth: huge ? 1 : stroke.width,
+      shapeProperties: { borderDashes: !huge && stroke.dashes ? stroke.dashes : false },
       font: { size: huge ? 10 : 12, color: getThemeVar('--graph-label'), face: 'Rajdhani' },
       // 发光阴影：用节点同色系，营造霓虹辉光
       shadow: huge ? false : { enabled: true, size: 18, color: bg + 'aa' },
@@ -374,6 +434,9 @@ function buildGraphOptions(huge: boolean, large: boolean): Options {
   return {
     nodes: {
       borderWidth: huge ? 1 : 2,
+      // 选中节点必须有可见反馈：默认 borderWidthSelected=2 与普通节点同宽，蓝底上几乎看不出
+      borderWidthSelected: huge ? 2 : 4,
+      chosen: { node: true, label: true },
     },
     edges: {
       // §12.3-2 大图降级：关闭 smooth 减少 GPU 开销
@@ -470,16 +533,17 @@ function renderGraph(data: GraphData) {
     // pointer.DOM 是相对画布的坐标，用于菜单定位
     const nodeId = network.getNodeAt(params.pointer.DOM);
     if (typeof nodeId === 'string' && nodeId) {
-      // 转换为相对 graph-card 的坐标（菜单的定位父元素）
+      // 菜单是 .graph-stage 的子元素；把画布坐标换算到舞台坐标后交给 showContextMenu 夹取。
+      // 避免在画布右/下边缘右键时菜单被卡片 overflow:hidden 裁掉。
       const canvasRect = containerRef.value?.getBoundingClientRect();
-      const cardRect = containerRef.value?.parentElement?.getBoundingClientRect();
-      if (canvasRect && cardRect) {
-        contextMenu.value = {
-          visible: true,
-          x: canvasRect.left - cardRect.left + params.pointer.DOM.x,
-          y: canvasRect.top - cardRect.top + params.pointer.DOM.y,
-          pagePath: nodeId,
-        };
+      const stageRect = containerRef.value?.parentElement?.getBoundingClientRect();
+      if (canvasRect && stageRect) {
+        showContextMenu(
+          nodeId,
+          canvasRect.left - stageRect.left + params.pointer.DOM.x,
+          canvasRect.top - stageRect.top + params.pointer.DOM.y,
+          containerRef.value,
+        );
       }
     } else {
       // 点空白处隐藏菜单
@@ -516,11 +580,13 @@ async function openRecommendations(pagePath: string) {
   selectedPage.value = pagePath;
   contextMenu.value.visible = false;
   recommendLoading.value = true;
+  recommendError.value = '';
   recommendations.value = [];
   try {
     const url = `${API_BASE}/discover/recommend?pagePath=${encodeURIComponent(pagePath)}`;
     // T02464（G6/R-C5-5）：统一走 apiFetch，会话过期时由鉴权层给出可见提示，而非裸 fetch 静默失败
-    const res = await apiFetch(url);
+    const signal = requestTimeoutSignal(PANEL_REQUEST_TIMEOUT_MS);
+    const res = await apiFetch(url, signal ? { signal } : undefined);
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
       throw new Error(err.error || `HTTP ${res.status}`);
@@ -531,7 +597,8 @@ async function openRecommendations(pagePath: string) {
       ElMessage.info('未找到相关但未连接的页面');
     }
   } catch (err) {
-    ElMessage.error('加载推荐失败：' + (err as Error).message);
+    recommendError.value = `加载推荐失败：${describeRequestError(err, PANEL_REQUEST_TIMEOUT_MS)}`;
+    ElMessage.error(recommendError.value);
   } finally {
     recommendLoading.value = false;
   }
@@ -567,11 +634,87 @@ async function createLink(targetPath: string) {
 function closeRecommendations() {
   selectedPage.value = '';
   recommendations.value = [];
+  recommendError.value = '';
 }
 
-// 关闭右键菜单（点击菜单外区域时触发）
-function closeContextMenu() {
+// 关闭右键菜单；restoreFocus=true 时把焦点还给画布，键盘用户不丢位置
+function closeContextMenu(restoreFocus = false) {
   contextMenu.value.visible = false;
+  if (restoreFocus) lastMenuTrigger.value?.focus();
+}
+
+/** 打开菜单并夹取到 stage 内，再异步把焦点送入首项（鼠标/键盘共用）。 */
+function showContextMenu(pagePath: string, rawX: number, rawY: number, trigger: HTMLElement | null) {
+  const stageRect = containerRef.value?.parentElement?.getBoundingClientRect();
+  const menuWidth = 180;
+  const menuHeight = 124;
+  const edge = 8;
+  let x = rawX;
+  let y = rawY;
+  if (stageRect) {
+    x = Math.max(edge, Math.min(rawX, stageRect.width - menuWidth - edge));
+    y = Math.max(edge, Math.min(rawY, stageRect.height - menuHeight - edge));
+  }
+  contextMenu.value = { visible: true, x, y, pagePath };
+  lastMenuTrigger.value = trigger;
+  void nextTick(() => {
+    contextMenuRef.value?.querySelector<HTMLElement>('.ctx-item')?.focus();
+  });
+}
+
+/** 键盘入口：选中节点后 Shift+F10 / ContextMenu 键打开操作菜单。 */
+function openSelectedNodeMenu() {
+  if (!network || !selectedNode.value || listView.value) return;
+  const pos = network.getPosition(selectedNode.value);
+  const canvasRect = containerRef.value?.getBoundingClientRect();
+  const stageRect = containerRef.value?.parentElement?.getBoundingClientRect();
+  if (!canvasRect || !stageRect) return;
+  showContextMenu(
+    selectedNode.value,
+    canvasRect.left - stageRect.left + pos.x,
+    canvasRect.top - stageRect.top + pos.y,
+    containerRef.value,
+  );
+}
+
+/** 菜单内方向键循环、Home/End 跳转、Esc 关闭；Tab 关闭后交还焦点给页面。 */
+function handleContextMenuKeydown(event: KeyboardEvent) {
+  const items = [...(contextMenuRef.value?.querySelectorAll<HTMLElement>('.ctx-item') ?? [])];
+  if (items.length === 0) return;
+  const current = document.activeElement as HTMLElement | null;
+  const index = current ? items.indexOf(current) : -1;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeContextMenu(true);
+    return;
+  }
+  if (event.key === 'Tab') {
+    closeContextMenu(false);
+    return;
+  }
+  let next = index;
+  if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length;
+  else if (event.key === 'ArrowUp') next = index <= 0 ? items.length - 1 : index - 1;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = items.length - 1;
+  else return;
+  event.preventDefault();
+  items[next]?.focus();
+}
+
+/** 菜单外点击时关闭，避免菜单在页面上“粘住”。 */
+function handleCardClick(event: MouseEvent) {
+  if (!contextMenu.value.visible) return;
+  const target = event.target as HTMLElement | null;
+  if (!target?.closest('.ctx-menu')) contextMenu.value.visible = false;
+}
+
+/** 图谱区键盘事件：只在有选中节点时接管 Shift+F10 / 菜单键，避免干扰输入框。 */
+function handleGraphKeydown(event: KeyboardEvent) {
+  const isMenuKey = (event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu';
+  if (!isMenuKey || !selectedNode.value || contextMenu.value.visible) return;
+  event.preventDefault();
+  openSelectedNodeMenu();
 }
 
 // ── FR-17 缺口洞察：面板开关 / 拓扑拉取 / LLM 建议 / 节点定位 ──
@@ -587,9 +730,11 @@ function toggleGapPanel() {
 // GET 拓扑缺口：样本过少时后端返回 insufficient-data，前端单独提示
 async function loadGaps() {
   gapLoading.value = true;
+  gapError.value = '';
   gapInsufficient.value = null;
   try {
-    const res = await apiFetch(`${API_BASE}/graph/gaps`);
+    const signal = requestTimeoutSignal(PANEL_REQUEST_TIMEOUT_MS);
+    const res = await apiFetch(`${API_BASE}/graph/gaps`, signal ? { signal } : undefined);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (data.status === 'insufficient-data') {
@@ -601,7 +746,8 @@ async function loadGaps() {
       gapFallback.value = false;
     }
   } catch (err) {
-    ElMessage.error('加载缺口失败：' + (err as Error).message);
+    gapError.value = `加载缺口失败：${describeRequestError(err, PANEL_REQUEST_TIMEOUT_MS)}`;
+    ElMessage.error(gapError.value);
   } finally {
     gapLoading.value = false;
   }
@@ -782,14 +928,17 @@ function handleResize() {
 }
 
 // 切换视图模式
-function toggleView() {
+// 列表视图用 v-if 移除了画布 DOM；切回图谱时必须等 Vue 挂载 canvas 后再 renderGraph，
+// 否则 rerenderFromCache 会命中 containerRef.value === null，出现「有统计、无节点」的空白画布。
+async function toggleView() {
   listView.value = !listView.value;
+  await nextTick();
   rerenderFromCache();
 }
 
 // T02464（G4/R-C5-4）：视图分段控件——显式切到图谱/列表，已是目标态则不动
 function setView(toList: boolean) {
-  if (listView.value !== toList) toggleView();
+  if (listView.value !== toList) void toggleView();
 }
 
 // 窗口大小变化时重新绘制
@@ -802,7 +951,7 @@ watch(loading, () => {
 
 <template>
   <div class="graph-page">
-    <div class="glass-card graph-card">
+    <div class="glass-card graph-card" @keydown="handleGraphKeydown" @click="handleCardClick">
       <!-- 不对称装饰块：旋转的极光渐变 -->
       <div class="card-deco"></div>
 
@@ -883,6 +1032,7 @@ watch(loading, () => {
           size="small"
           class="neon-btn icon-btn"
           data-tip="适应画布：缩放至完整图谱"
+          aria-label="适应画布"
           @click="fitToCanvas"
         >
           <el-icon><FullScreen /></el-icon>
@@ -892,6 +1042,7 @@ watch(loading, () => {
           size="small"
           class="neon-btn icon-btn"
           data-tip="刷新图谱数据"
+          aria-label="刷新图谱数据"
           :loading="loading"
           @click="loadGraph"
         >
@@ -903,6 +1054,7 @@ watch(loading, () => {
           class="neon-btn icon-btn"
           :class="{ 'gap-active': gapOpen }"
           data-tip="缺口洞察：检测断链、孤立节点与低密度社区"
+          aria-label="缺口洞察"
           @click="toggleGapPanel"
         >
           <el-icon><Warning /></el-icon>
@@ -925,23 +1077,24 @@ watch(loading, () => {
           class="neon-btn icon-btn"
           :class="{ 'all-active': showAllGraph }"
           :data-tip="showAllGraph ? '精简视图：仅显示连接度最高的前 ' + DEFAULT_TOP_N + ' 个节点' : '查看全图：显示全部 ' + fullCount + ' 个节点'"
+          :aria-label="showAllGraph ? '精简视图' : '查看全图'"
           @click="toggleShowAllGraph"
         >
-          <el-icon><FullScreen v-if="!showAllGraph" /><ScaleToOriginal v-else /></el-icon>
+          <el-icon><ScaleToOriginal /></el-icon>
         </el-button>
       </div>
 
       <!-- T02464（G1/R-C5）：精简态提示，告知用户当前为 Top-N 而非全量 -->
       <div v-if="!listView && !showAllGraph && fullCount > DEFAULT_TOP_N" class="graph-hint">
-        已显示连接度最高的 <b>{{ nodeCount }}</b> 个节点（共 {{ fullCount }} 个）。点击右上角「查看全图」查看全部。
+        已显示连接度最高的 <b>{{ nodeCount }}</b> 个节点（共 {{ fullCount }} 个）。点击工具栏「查看全图」图标查看全部。
       </div>
 
       <!-- T02464（G2/R-C5-3）：首次进入的一次性操作提示（localStorage 去重） -->
       <div v-if="showGraphTour && !listView" class="graph-tour">
         <el-icon class="tour-icon"><Aim /></el-icon>
         <span class="tour-text">
-          <b>图谱操作指引：</b>点击节点可选中并查看相关页面；选中后用顶部「打开页面 / 找相关页面」操作；
-          右上「搜索节点并定位」可快速跳转，「适应画布」一键归位。
+          <b>图谱操作指引：</b>点击节点可选中并查看相关页面；选中后用工具栏「打开页面 / 找相关页面」操作；
+          用「搜索节点并定位」快速跳转，「适应画布」一键归位。
         </span>
         <button type="button" class="tour-close" @click="dismissTour" aria-label="知道了">知道了</button>
       </div>
@@ -975,9 +1128,18 @@ watch(loading, () => {
         </span>
       </div>
 
+      <!-- 视图舞台：画布/列表与浮层共用坐标，浮层只覆盖内容区，不遮挡头部工具栏和图例 -->
+      <div class="graph-stage">
       <!-- 图谱画布 -->
       <div v-if="!listView" class="graph-canvas-wrapper">
         <StateBlock v-if="loading" state="loading" loading-text="正在构建图谱…" />
+        <StateBlock
+          v-else-if="loadError"
+          state="error"
+          :error-text="loadError"
+          retry-label="重新加载"
+          @retry="loadGraph"
+        />
         <StateBlock
           v-else-if="nodeCount === 0"
           state="empty"
@@ -988,12 +1150,26 @@ watch(loading, () => {
             <el-button class="neon-btn" size="small" @click="gotoView('ingest')">去投递资料</el-button>
           </template>
         </StateBlock>
-      <div ref="containerRef" class="graph-canvas" v-show="!loading && nodeCount > 0"></div>
+      <div
+        ref="containerRef"
+        class="graph-canvas"
+        v-show="!loading && nodeCount > 0"
+        role="region"
+        tabindex="0"
+        aria-label="知识图谱画布：点击节点查看推荐；选中节点后按 Shift+F10 打开节点操作菜单"
+      ></div>
       </div>
 
       <!-- §12.3-3 列表视图（小屏降级 / 手动切换） -->
       <div v-else class="list-view-wrapper">
         <StateBlock v-if="loading" state="loading" loading-text="正在加载页面列表…" />
+        <StateBlock
+          v-else-if="loadError"
+          state="error"
+          :error-text="loadError"
+          retry-label="重新加载"
+          @retry="loadGraph"
+        />
         <StateBlock
           v-else-if="listData.length === 0"
           state="empty"
@@ -1012,7 +1188,17 @@ watch(loading, () => {
               <span class="group-count">{{ group.pages.length }} 页</span>
             </div>
       <div class="group-pages">
-              <div v-for="page in group.pages" :key="page.path" class="page-item" @click="openRecommendations(page.path)">
+              <div
+                v-for="page in group.pages"
+                :key="page.path"
+                class="page-item"
+                role="button"
+                tabindex="0"
+                :aria-label="`查看 ${page.name} 的推荐页面`"
+                @click="openRecommendations(page.path)"
+                @keydown.enter.prevent="openRecommendations(page.path)"
+                @keydown.space.prevent="openRecommendations(page.path)"
+              >
                 <span class="page-name">▸ {{ page.name }}</span>
                 <span class="page-links">⟶ {{ page.links }}</span>
               </div>
@@ -1024,19 +1210,23 @@ watch(loading, () => {
       <!-- FR-16-1 右键上下文菜单：仅图谱视图 + 节点上右键时显示 -->
       <div
         v-if="contextMenu.visible && !listView"
+        ref="contextMenuRef"
         class="ctx-menu"
+        role="menu"
+        aria-label="节点操作菜单"
         :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
         @click.stop
+        @keydown="handleContextMenuKeydown"
       >
-        <div class="ctx-item" @click="openPageInBrowse(contextMenu.pagePath)">
+        <div class="ctx-item" role="menuitem" tabindex="-1" @click="openPageInBrowse(contextMenu.pagePath)">
           <el-icon class="ctx-icon"><Document /></el-icon>
           <span>打开页面</span>
         </div>
-        <div class="ctx-item" @click="openRecommendations(contextMenu.pagePath)">
+        <div class="ctx-item" role="menuitem" tabindex="-1" @click="openRecommendations(contextMenu.pagePath)">
           <el-icon class="ctx-icon"><Link /></el-icon>
           <span>查看推荐页面</span>
         </div>
-        <div class="ctx-item ctx-close" @click="closeContextMenu">
+        <div class="ctx-item ctx-close" role="menuitem" tabindex="-1" @click="closeContextMenu(true)">
           <el-icon class="ctx-icon"><Close /></el-icon>
           <span>关闭</span>
         </div>
@@ -1058,6 +1248,14 @@ watch(loading, () => {
           <code class="source-path">{{ selectedPage }}</code>
         </div>
         <StateBlock v-if="recommendLoading" state="loading" compact loading-text="正在寻找相关页面…" />
+        <StateBlock
+          v-else-if="recommendError"
+          state="error"
+          compact
+          :error-text="recommendError"
+          retry-label="重试"
+          @retry="openRecommendations(selectedPage)"
+        />
         <StateBlock
           v-else-if="recommendations.length === 0"
           state="empty"
@@ -1105,6 +1303,14 @@ watch(loading, () => {
         </div>
 
         <StateBlock v-if="gapLoading" state="loading" compact loading-text="正在分析页面拓扑…" />
+        <StateBlock
+          v-else-if="gapError"
+          state="error"
+          compact
+          :error-text="gapError"
+          retry-label="重试"
+          @retry="loadGaps"
+        />
         <div v-else-if="gapInsufficient" class="gap-status">
           <p>页面样本不足（{{ gapInsufficient.pageCount }} 页），暂不足以挖掘结构缺口。</p>
         </div>
@@ -1153,7 +1359,12 @@ watch(loading, () => {
                   v-for="p in c.paths"
                   :key="p"
                   class="gap-tag"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`定位 ${shortName(p)}`"
                   @click="focusGap([p])"
+                  @keydown.enter.prevent="focusGap([p])"
+                  @keydown.space.prevent="focusGap([p])"
                 >{{ shortName(p) }}</span>
               </div>
               <button class="neon-btn gap-locate" @click="focusGap(c.paths)">定位社区</button>
@@ -1173,6 +1384,7 @@ watch(loading, () => {
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   </div>
@@ -1197,6 +1409,17 @@ watch(loading, () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* 画布/列表与侧栏共用的内容舞台。
+   面板的 absolute 坐标以舞台为基准，避免 340px 浮层压住头部统计、工具栏和图例。 */
+.graph-stage {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 不对称装饰块：旋转极光渐变，营造艺术感 */
@@ -1358,10 +1581,16 @@ watch(loading, () => {
   position: relative;
   z-index: 1;
   flex: 1;
+  min-height: 0;
   background: var(--bg-scene);
   border: 1px solid var(--accent-readable);
   border-radius: var(--radius-card);
   overflow: hidden;
+}
+
+.graph-canvas-wrapper > .state-block {
+  height: 100%;
+  justify-content: center;
 }
 
 /* 画布背景叠加网格，增强赛博空间感 */
@@ -1382,6 +1611,11 @@ watch(loading, () => {
   z-index: 1;
   width: 100%;
   height: 100%;
+}
+
+.graph-canvas:focus-visible {
+  outline: 2px solid var(--accent-readable, var(--neon-cyan));
+  outline-offset: 2px;
 }
 
 .graph-loading,
@@ -1444,6 +1678,7 @@ watch(loading, () => {
   position: relative;
   z-index: 1;
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 4px;
 }
@@ -1509,12 +1744,19 @@ watch(loading, () => {
   align-items: center;
   padding: 7px 12px;
   border-radius: 8px;
+  cursor: pointer;
   transition: all 0.25s ease;
 }
 
 .page-item:hover {
   background: var(--accent-purple-a12);
   transform: translateX(4px);
+}
+
+.page-item:focus-visible {
+  outline: 2px solid var(--accent-readable, var(--neon-cyan));
+  outline-offset: 1px;
+  background: var(--accent-purple-a12);
 }
 
 .page-name {
@@ -1560,6 +1802,13 @@ watch(loading, () => {
   color: var(--accent-readable, var(--neon-cyan));
 }
 
+.ctx-item:focus-visible {
+  outline: 2px solid var(--accent-readable, var(--neon-cyan));
+  outline-offset: -2px;
+  background: var(--accent-purple-a15);
+  color: var(--accent-readable, var(--neon-cyan));
+}
+
 .ctx-item.ctx-close:hover {
   color: var(--pink-readable, var(--neon-pink, var(--accent-pink-a70)));
 }
@@ -1576,6 +1825,7 @@ watch(loading, () => {
   right: 16px;
   bottom: 16px;
   width: 340px;
+  max-width: calc(100% - 32px);
   z-index: 15;
   display: flex;
   flex-direction: column;
@@ -1785,6 +2035,56 @@ watch(loading, () => {
   font-size: 15px;
 }
 
+/* 持续态徽标：.neon-btn 的 !important 背景/边框会压住普通激活态配色，
+   因此再用一个不受按钮配色影响的角标表达「实体子图 / 全图 / 缺口面板仍开启」。 */
+.graph-head .neon-btn {
+  position: relative;
+}
+
+.graph-head .entity-active::after,
+.graph-head .all-active::after,
+.graph-head .gap-active::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.graph-head .entity-active::after {
+  background: var(--pink-readable, var(--neon-magenta));
+  box-shadow: 0 0 6px var(--pink-readable, var(--neon-magenta));
+}
+
+.graph-head .all-active::after,
+.graph-head .gap-active::after {
+  background: var(--accent-readable, var(--neon-cyan));
+  box-shadow: 0 0 6px var(--accent-readable, var(--neon-cyan));
+}
+
+/* 实体子图 / 全图 / 缺口面板是持续态，必须有可见的开启状态，
+   不能只靠 tooltip 文案或面板本身暗示；否则用户无法判断当前是否仍在过滤/全图模式。
+   .neon-btn 本身用 !important 锁定了透明底/边框，激活态必须同权重覆盖。 */
+.graph-head .neon-btn.entity-active {
+  color: var(--pink-readable, var(--neon-magenta)) !important;
+  border-color: var(--pink-readable, var(--neon-magenta)) !important;
+  background: var(--bg-card-solid, #ffffff) !important;
+  box-shadow: var(--glow-magenta) !important;
+}
+
+.graph-head .icon-btn.all-active,
+.graph-head .icon-btn.gap-active {
+  color: var(--accent-readable, var(--neon-cyan)) !important;
+  border-color: var(--accent-readable, var(--neon-cyan)) !important;
+  /* 激活态描边按控件图形口径 ≥3:1；透到同色 tint 上会被扫描器判成 1.00，
+     故用卡片实底承托描边，tint 感由外发光保留。 */
+  background: var(--bg-card-solid, #ffffff) !important;
+  box-shadow: var(--glow-cyan) !important;
+}
+
 /* T00276：类型筛选条收窄——固定窄宽减少冗余空间，选项仍完整可点 */
 .graph-head .graph-type-select {
   width: 118px;
@@ -1823,6 +2123,7 @@ watch(loading, () => {
   right: 16px;
   bottom: 16px;
   width: 340px;
+  max-width: calc(100% - 32px);
   z-index: 15;
   display: flex;
   flex-direction: column;
@@ -2038,6 +2339,12 @@ watch(loading, () => {
   border-color: var(--accent-readable, var(--neon-cyan));
 }
 
+.gap-tag:focus-visible {
+  outline: 2px solid var(--accent-readable, var(--neon-cyan));
+  outline-offset: 1px;
+  color: var(--accent-readable, var(--neon-cyan));
+}
+
 /* 定位按钮 */
 .gap-locate {
   align-self: flex-start;
@@ -2174,12 +2481,14 @@ watch(loading, () => {
 
 /* 窄屏适配：面板占满宽度 */
 @media (max-width: 768px) {
+  .recommend-panel,
   .gap-panel {
     left: 8px;
     right: 8px;
     top: 8px;
     bottom: 8px;
     width: auto;
+    max-width: none;
   }
 }
 </style>

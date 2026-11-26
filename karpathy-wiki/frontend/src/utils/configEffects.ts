@@ -66,19 +66,19 @@ export const EFFECT_BADGES: Record<'ui_instant' | 'ui_restart' | 'file_instant' 
  * 「即时生效」与「改文件需热加载」，不标操作面会被误读为互相矛盾。
  */
 export interface EffectLegendGroup {
-  key: 'ui' | 'file';
+  key: "ui" | "file";
   label: string;
   badges: EffectBadge[];
 }
 
 export const EFFECT_LEGEND_GROUPS: readonly EffectLegendGroup[] = [
   {
-    key: 'ui',
+    key: "ui",
     label: '本页保存',
     badges: [EFFECT_BADGES.ui_instant, EFFECT_BADGES.ui_restart],
   },
   {
-    key: 'file',
+    key: "file",
     label: '改 config.json',
     badges: [EFFECT_BADGES.file_instant, EFFECT_BADGES.file_reload, EFFECT_BADGES.file_restart],
   },

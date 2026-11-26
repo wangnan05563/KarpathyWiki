@@ -207,7 +207,14 @@ export const useCompileStore = defineStore('compile', () => {
   // §优化方案1：当前进度百分比（0-100）
   // 为什么用 Math.min 防止超 100：实际步骤可能超过估算值，进度条溢出视觉异常
   const progressPercentage = computed(() => {
-    if (!isCompiling.value && !isDone.value) return 0;
+    if (!isCompiling.value && !isDone.value) {
+      // 失败/取消态仍按已完成阶段展示进度：否则进度条会退回 0%，
+      // 组件还会误落到 idle 空态（「等待编译开始 / 去投递资料」），与错误提示自相矛盾。
+      if (errorMessage.value || isCancelled.value) {
+        return Math.min(100, Math.round((completedStepCount.value / ESTIMATED_TOTAL_STEPS) * 100));
+      }
+      return 0;
+    }
     // §done 态强制 100%：实际阶段数可能少于 ESTIMATED_TOTAL_STEPS（如缓存命中跳过部分阶段），
     //   但对用户而言"已完成"就是 100%，避免显示 63% 等令人困惑的数字
     if (isDone.value) return 100;

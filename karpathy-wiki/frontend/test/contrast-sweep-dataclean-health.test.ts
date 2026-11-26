@@ -100,6 +100,7 @@ const AUDIT: AuditRow[] = [
   // T0db1cda：移动端清洗卡描边（紫族，落在场景底）
   { label: '清洗页·移动端清洗卡描边（紫族）', fg: 'var(--purple-readable)', bg: 'var(--bg-scene)', kind: 'ui' },
   // —— 体检页（30，含 T04460 转真的 2 处琥珀前景 + T04563 的需人工处理提示）——
+  { label: '清洗页·AI 风险提示文字（warning 族）', fg: 'var(--warning-readable)', bg: CARD, kind: 'text' },
   { label: '体检页·主按钮 hover 描边', fg: 'var(--accent-readable)', bg: CARD, kind: 'ui' },
   { label: '体检页·主按钮 hover 文字', fg: 'var(--accent-readable)', bg: CARD, kind: 'text' },
   { label: '体检页·批量修复按钮文字（红族）', fg: 'var(--pink-readable)', bg: CARD, kind: 'text' },
@@ -161,11 +162,11 @@ describe('T04449 推广第三组：清洗页/体检页前景逐主题达标', ()
   });
 
   it('清单规模与两页实现严格对齐（防止清单与代码脱钩空转）', () => {
-    expect(AUDIT.length).toBe(74);
+    expect(AUDIT.length).toBe(75);
     const dc = readFileSync(join(ROOT, FILES[0]), 'utf8');
     const he = readFileSync(join(ROOT, FILES[1]), 'utf8');
     // T04468 起计数含描边账（DataClean 16 / Health 22 处 tint 描边接入 readable）
-    expect(readableRefCount(dc), 'DataClean.vue 的 readable 消费点数与登记值不一致').toBe(53);
+    expect(readableRefCount(dc), 'DataClean.vue 的 readable 消费点数与登记值不一致').toBe(54);
     expect(readableRefCount(he), 'Health.vue 的 readable 消费点数与登记值不一致').toBe(59);
   });
 

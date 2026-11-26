@@ -143,15 +143,17 @@
   --font-body: 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   --font-mono: 'SF Mono', 'JetBrains Mono', 'Courier New', monospace;
 
-  /* 图谱目录色：蓝色系节点 + 琥珀/绿状态 */
+  /* 图谱目录色：蓝/青/紫/洋红四类主色拉开色相，qa 琥珀、solutions 绿作状态色。
+     原四类均为蓝色（#1554d1/#2f7de0/#3b6fd4/#1a5fd0），6px 图例点与缩小后的节点几乎无法区分；
+     现在 fill 与 border 均保持 ≥3.0 对比度，并由 Graph.vue 的虚线描边做第二重编码。 */
   --graph-entities: #1554d1;
-  --graph-concepts: #2f7de0;
-  --graph-comparisons: #3b6fd4;
-  --graph-queries: #1a5fd0;
+  --graph-concepts: #0f766e;
+  --graph-comparisons: #6d28d9;
+  --graph-queries: #8b1a96;
   --graph-entities-border: #3b6fd4;
-  --graph-concepts-border: #5a9be8;
-  --graph-comparisons-border: #6f8fe0;
-  --graph-queries-border: #4a86e8;
+  --graph-concepts-border: #0b5f59;
+  --graph-comparisons-border: #5b21b6;
+  --graph-queries-border: #701370;
   --graph-qa: #e0792b;
   --graph-solutions: #2faa6a;
   --graph-qa-border: #eaa15a;
@@ -167,8 +169,8 @@
   --graph-qa-readable: #d96f20; /* 2.799/3.026 → 3.110/3.363 */
   --graph-solutions-readable: #2ca064; /* 2.743/2.967 → 3.073/3.323 */
   --graph-entities-border-readable: var(--graph-entities-border);
-  --graph-concepts-border-readable: #468fe5; /* 2.665/2.881 → 3.072/3.322 */
-  --graph-comparisons-border-readable: #698bdf; /* 2.907/3.143 → 3.054/3.302 */
+  --graph-concepts-border-readable: var(--graph-concepts-border);
+  --graph-comparisons-border-readable: var(--graph-comparisons-border);
   --graph-queries-border-readable: var(--graph-queries-border);
   --graph-qa-border-readable: #d2751b; /* 1.993/2.155 → 3.082/3.333 */
   --graph-solutions-border-readable: #389f67; /* 1.932/2.089 → 3.071/3.321 */

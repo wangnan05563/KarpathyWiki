@@ -61,7 +61,7 @@ const POINTS: Point[] = [
   { f: 'MessageActions.vue', ln: 109, sel: '.action-btn.active', face: CARD_OVER_PAGE, fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
   { f: 'MessageToolbar.vue', ln: 587, sel: '.toolbar-btn.danger-btn:hover', face: 'var(--accent-pink-a12)', fg: 'var(--pink-readable)', bare: 'var(--neon-pink)', kind: 'text' },
   { f: 'MultimodalOutputCard.vue', ln: 267, sel: '.card-body :deep(.markdown-body code)', face: 'var(--accent-cyan-a12)', fg: 'var(--accent-readable)', bare: 'var(--neon-purple)', kind: 'text' },
-  { f: 'ThemeSwitcher.vue', ln: 310, sel: '.theme-check', face: CARD_OVER_PAGE, fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
+  { f: 'ThemeSwitcher.vue', ln: 328, sel: '.theme-check', face: CARD_OVER_PAGE, fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
   { f: 'ThinkingBlock.vue', ln: 85, sel: '.thinking-block', face: 'var(--accent-purple-a04)', fg: 'var(--purple-readable)', bare: 'var(--neon-purple)', kind: 'ui' },
   { f: 'ThinkingBlock.vue', ln: 91, sel: '.thinking-block.live', face: 'var(--accent-purple-a08)', fg: 'var(--purple-readable)', bare: 'var(--neon-purple)', kind: 'ui' },
 ];

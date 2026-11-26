@@ -225,8 +225,8 @@ describe('T02476 加载态/空态方言守护（PRD X2 / X8）', () => {
     expect(clean).toMatch(/import\s+StateBlock\s+from\s+'[^']*StateBlock\.vue'/);
     expect(clean).toContain('<StateBlock v-if="diffLoading" state="loading" loading-text="正在加载差异…" />');
     expect(clean).toContain('empty-title="还没有加载到页面"');
-    // 5 处分区空态 + 差异抽屉加载态：并入后本页共 6 个 StateBlock 出口
-    expect(stateBlockUsages(clean)).toHaveLength(6);
+    // 5 处分区空态 + 差异抽屉加载态 + 新增差异错误态：并入后本页共 7 个 StateBlock 出口
+    expect(stateBlockUsages(clean)).toHaveLength(7);
     expect(clean, '页面级空态必须给主按钮（X8）').toContain('<template #action>');
 
     // 3) Cleanup：卡片结果区小块空态并入行内 compact 形态

@@ -122,6 +122,8 @@ const AUDIT: AuditRow[] = [
   { label: '进度页·.batch-tl-page [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--accent-cyan-a10, rgba(0, 245, 255, 0.1))', kind: 'text' },
   { label: '进度页·.batch-group-error [color·pink]', fg: 'var(--pink-readable)', bg: 'var(--accent-pink-a08, rgba(255, 0, 110, 0.08))', kind: 'text' },
   { label: '进度页·.batch-page-code [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--accent-cyan-a08, rgba(0, 245, 255, 0.08))', kind: 'text' },
+  // T05723：历史任务行改为可键盘操作后新增 focus-visible 外框（+1 readable / +1 accent）
+  { label: '进度页·.run-info:focus-visible [outline·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
   { label: '图谱页·.head-tag [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
   { label: '图谱页·.neon-btn:hover [border-color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
   { label: '图谱页·.neon-btn:hover [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
@@ -158,14 +160,28 @@ const AUDIT: AuditRow[] = [
   { label: '图谱页·.tour-text b [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
   { label: '图谱页·.tour-close:hover [border-color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
   { label: '图谱页·.tour-close:hover [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
+  { label: '图谱页·.graph-canvas:focus-visible [outline·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-scene)', kind: 'ui' },
+  { label: '图谱页·.page-item:focus-visible [outline·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.ctx-item:focus-visible [outline·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.ctx-item:focus-visible [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
+  { label: '图谱页·.entity-active::after [background·pink]', fg: 'var(--pink-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.entity-active::after [box-shadow·pink]', fg: 'var(--pink-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.all-active::after [background·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.all-active::after [box-shadow·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.entity-active [color·pink]', fg: 'var(--pink-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
+  { label: '图谱页·.entity-active [border-color·pink]', fg: 'var(--pink-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.all-active [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
+  { label: '图谱页·.all-active [border-color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.gap-tag:focus-visible [outline·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'ui' },
+  { label: '图谱页·.gap-tag:focus-visible [color·accent]', fg: 'var(--accent-readable)', bg: 'var(--bg-card-solid)', kind: 'text' },
 ];
 
 // T04468 起 readable 计数含描边账（三页 83 处 tint 描边接入 readable）；Graph 余 1 处非描边 tint 前景。
 const EXPECTED: Record<string, { n: number; readable: number; fam: Record<string, number>; tint: number }> = {
   'src/views/Browse.vue': { n: 52, readable: 88, fam: { accent: 46, pink: 17, purple: 25 }, tint: 0 }, // T04554(bf37a8f)：+.fm-error-alert 描边/strong 两处 pink-readable（+2 readable +2 pink）
   // T05723：+.back-to-top 悬浮按钮 border / color / hover border-color 三处 accent-readable（+3 readable +3 accent）
-  'src/views/Progress.vue': { n: 31, readable: 51, fam: { accent: 22, pink: 15, purple: 14 }, tint: 0 },
-  'src/views/Graph.vue': { n: 36, readable: 66, fam: { accent: 35, pink: 14, purple: 17 }, tint: 1 },
+  'src/views/Progress.vue': { n: 32, readable: 52, fam: { accent: 23, pink: 15, purple: 14 }, tint: 0 },
+  'src/views/Graph.vue': { n: 50, readable: 80, fam: { accent: 45, pink: 18, purple: 17 }, tint: 1 },
 };
 
 /**
@@ -185,7 +201,7 @@ describe('T04449 推广第四组：逐主题达标', () => {
   });
 
   it('清单规模与三页实现严格对齐（防止清单与代码脱钩空转）', () => {
-    expect(AUDIT.length).toBe(119);
+    expect(AUDIT.length).toBe(134);
     for (const f of FILES) {
       const src = readFileSync(join(ROOT, f), 'utf8');
       const exp = EXPECTED[f];

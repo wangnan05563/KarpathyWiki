@@ -31,8 +31,25 @@ interface BookmarkParseResult {
   rawPath: string;
 }
 const bookmarkResult = ref<BookmarkParseResult | null>(null);
+const bookmarkError = ref('');
 const bookmarkCompiling = ref(false);
 const selectedFile = ref<File | null>(null);
+
+type UploadRef = { clearFiles?: () => void; $el?: HTMLElement } | null;
+// el-upload 的内部文件列表不会随 selectedFile 自动清空；清空按钮/非法文件驳回时需显式清理。
+const fileUploadRef = ref<UploadRef>(null);
+const bookmarkUploadRef = ref<UploadRef>(null);
+const qqUploadRef = ref<UploadRef>(null);
+
+function openUploadPicker(uploadRef: UploadRef) {
+  uploadRef?.$el?.querySelector<HTMLInputElement>('input[type=file]')?.click();
+}
+
+function handleUploadKeydown(event: KeyboardEvent, uploadRef: UploadRef) {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  openUploadPicker(uploadRef);
+}
 
 // ===================== T03611 已投递原始文档 =====================
 // 投递时后端会把原件留存在 data/uploads/，这里只展示「本人」投递的记录（归属由后端过滤）。
@@ -40,16 +57,23 @@ const selectedFile = ref<File | null>(null);
 const uploadedDocs = ref<UploadedDocument[]>([]);
 const uploadsLoading = ref(false);
 const uploadsVisible = ref(true);
+const uploadsError = ref('');
 const downloadingId = ref('');
 
 async function loadUploads() {
   if (uploadsLoading.value) return;
   uploadsLoading.value = true;
+  uploadsError.value = '';
   try {
     uploadedDocs.value = await listUploadedDocuments();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('HTTP 404')) uploadsVisible.value = false;
+    if (msg.includes('HTTP 404')) {
+      uploadsVisible.value = false;
+    } else {
+      // 非 404 不能静默吞掉，否则用户会把接口故障误读成“没有投递记录”
+      uploadsError.value = `加载投递记录失败：${msg}`;
+    }
   } finally {
     uploadsLoading.value = false;
   }
@@ -74,13 +98,12 @@ function formatUploadSize(bytes: number): string {
 }
 
 function formatUploadTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('zh-CN', {
-      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
 }
 
 // ===================== A1 网页捕获（书签捕获）=====================
@@ -244,7 +267,25 @@ const allowedExtsText = computed(() => [...ALLOWED_EXTS.value].join(' / '));
 const allowedExtsAccept = computed(() => [...ALLOWED_EXTS.value].map(e => `.${e}`).join(','));
 
 function handleFileChange(file: UploadFile) {
-  selectedFile.value = file.raw ?? null;
+  const raw = file.raw;
+  if (!raw) {
+    selectedFile.value = null;
+    return;
+  }
+  const ext = raw.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!ALLOWED_EXTS.value.has(ext)) {
+    ElMessage.warning(`不支持的文件类型：${ext ? '.' + ext : raw.name}`);
+    fileUploadRef.value?.clearFiles?.();
+    selectedFile.value = null;
+    return;
+  }
+  if (raw.size > MAX_FILE_SIZE_MB.value * 1024 * 1024) {
+    ElMessage.warning(`文件大小超过 ${MAX_FILE_SIZE_MB.value}MB 上限`);
+    fileUploadRef.value?.clearFiles?.();
+    selectedFile.value = null;
+    return;
+  }
+  selectedFile.value = raw;
 }
 
 function handleFileRemove() {
@@ -367,6 +408,7 @@ function handleSubmit() {
 }
 
 function resetInputs() {
+  fileUploadRef.value?.clearFiles?.();
   selectedFile.value = null;
   folderFiles.value = [];
   urlInput.value = '';
@@ -382,7 +424,19 @@ function resetInputs() {
 // ============================================================
 
 function handleQqFileChange(file: UploadFile) {
-  qqFile.value = file.raw ?? null;
+  const raw = file.raw;
+  if (!raw) {
+    qqFile.value = null;
+    return;
+  }
+  const ext = raw.name.split('.').pop()?.toLowerCase() ?? '';
+  if (!['txt', 'json', 'html', 'htm', 'xlsx'].includes(ext)) {
+    ElMessage.warning('QQ 导出文件仅支持 txt / json / html / xlsx');
+    qqUploadRef.value?.clearFiles?.();
+    qqFile.value = null;
+    return;
+  }
+  qqFile.value = raw;
   // 切换文件时重置流程状态，避免上一次的 rawId/drafts 残留
   qqStage.value = 'idle';
   qqMeta.value = null;
@@ -641,6 +695,10 @@ const urlProxy = ref('');
 // B 方案：代理连通性自检结果（爬取前由后端 proxy_probe 事件推送），null 表示未探测。
 const urlProxyProbe = ref<{ level: 'ok' | 'warn' | 'error'; message: string } | null>(null);
 
+const urlInvalid = computed(
+  () => !!urlInput.value.trim() && !/^https?:\/\/[^\s]+$/i.test(urlInput.value.trim()),
+);
+
 // 阶段 1：触发 URL 爬取（POST /api/url-ingest/crawl SSE）
 async function startUrlCrawl() {
   const entryUrl = urlInput.value.trim();
@@ -796,8 +854,16 @@ function handleUrlCrawlEvent(eventType: string, data: UrlCrawlEvent) {
 // FR-16-2 书签文件上传处理
 async function handleBookmarkFile(file: UploadFile) {
   bookmarkResult.value = null;
+  bookmarkError.value = '';
   const raw = file.raw;
   if (!raw) return;
+  const ext = raw.name.split('.').pop()?.toLowerCase() ?? '';
+  if (ext !== 'html' && ext !== 'htm') {
+    bookmarkError.value = '书签文件必须是 .html 或 .htm 格式';
+    ElMessage.warning(bookmarkError.value);
+    bookmarkUploadRef.value?.clearFiles?.();
+    return;
+  }
 
   const formData = new FormData();
   formData.append('file', raw);
@@ -812,10 +878,20 @@ async function handleBookmarkFile(file: UploadFile) {
       throw new Error(err.error || `HTTP ${res.status}`);
     }
     const data = await res.json() as BookmarkParseResult;
+    if (!data.totalBookmarks) {
+      // 解析成功但 0 条，通常是上传了普通网页/空的导出文件；不能显示绿色成功
+      bookmarkResult.value = null;
+      bookmarkError.value = '未从文件中解析到书签，请确认上传的是浏览器导出的 HTML 书签文件';
+      ElMessage.warning(bookmarkError.value);
+      bookmarkUploadRef.value?.clearFiles?.();
+      return;
+    }
     bookmarkResult.value = data;
     ElMessage.success(`已解析 ${data.totalBookmarks} 条书签`);
   } catch (err) {
-    ElMessage.error('书签解析失败：' + (err as Error).message);
+    bookmarkError.value = '书签解析失败：' + (err as Error).message;
+    ElMessage.error(bookmarkError.value);
+    bookmarkUploadRef.value?.clearFiles?.();
   }
 }
 
@@ -910,7 +986,7 @@ function handleUrlInputChange() {
         <!-- T02475（X1/I2）：页头主标题与菜单实名同词；原文案「投递第一篇资料」在已有页面的库里也是失实的 -->
         <h2 class="hero-title grad-text">投递资料</h2>
         <p class="hero-tip">
-          上传文件、粘贴 URL 或直接贴文本，机器人会按结构规范编译为知识库页面
+          上传文件或文件夹、粘贴 URL / 文本，也可导入浏览器书签、捕获网页或导入 QQ 聊天记录，机器人会按结构规范编译为知识库页面
         </p>
       </div>
     </div>
@@ -919,6 +995,7 @@ function handleUrlInputChange() {
       <el-tabs v-model="activeTab" class="ingest-tabs">
         <el-tab-pane label="文件上传" name="file">
           <el-upload
+            ref="fileUploadRef"
             drag
             :auto-upload="false"
             :limit="1"
@@ -927,7 +1004,13 @@ function handleUrlInputChange() {
             :before-upload="disableAutoUpload"
             :accept="allowedExtsAccept"
           >
-            <div class="upload-inner">
+            <div
+              class="upload-inner"
+              role="button"
+              tabindex="0"
+              aria-label="选择要投递的文件"
+              @keydown="handleUploadKeydown($event, fileUploadRef)"
+            >
               <el-icon class="upload-icon"><ArrowDown /></el-icon>
       <div class="upload-text">将文件拖到此处，或点击上传</div>
       <div class="upload-hint">SUPPORT: {{ allowedExtsText }}</div>
@@ -946,7 +1029,15 @@ function handleUrlInputChange() {
             style="display: none"
             @change="handleFolderChange"
           />
-          <div class="folder-dropzone" @click="triggerFolderPick">
+          <div
+            class="folder-dropzone"
+            role="button"
+            tabindex="0"
+            aria-label="选择要投递的文件夹"
+            @click="triggerFolderPick"
+            @keydown.enter.prevent="triggerFolderPick"
+            @keydown.space.prevent="triggerFolderPick"
+          >
             <el-icon class="upload-icon"><FolderOpened /></el-icon>
             <div class="upload-text">点击选取文件夹</div>
             <div class="upload-hint">
@@ -1011,6 +1102,7 @@ function handleUrlInputChange() {
               >
                 <template #prepend>URL</template>
               </el-input>
+              <p v-if="urlInvalid" class="url-invalid-hint" role="alert" aria-live="polite">请输入以 http:// 或 https:// 开头的完整 URL</p>
               <!-- 5.1.4 高级参数：留空则使用后端 config 默认值（maxPages=50、maxHops=3） -->
               <div class="url-params-row">
                 <div class="url-param-item">
@@ -1061,7 +1153,7 @@ function handleUrlInputChange() {
               <div class="url-action-row">
                 <el-button
                   type="primary"
-                  :disabled="!urlInput.trim() || urlStage === 'crawling'"
+                  :disabled="!urlInput.trim() || urlInvalid || urlStage === 'crawling'"
                   :loading="urlStage === 'crawling'"
                   data-tip="从入口 URL 开始自动爬取同路径及子路径下最多三次跳转内的页面"
                   @click="startUrlCrawl"
@@ -1153,6 +1245,7 @@ function handleUrlInputChange() {
                 <IconActionButton
                   name="开始编译"
                   :desc="`逐页编译勾选的 ${selectedPageCount}/${urlCrawlResult.pages.length} 个页面（每页一次 AI 编译）`"
+                  label="开始编译"
                   :icon="VideoPlay"
                   variant="primary"
                   :disabled="store.isCompiling || submitting || selectedPageCount === 0"
@@ -1162,6 +1255,7 @@ function handleUrlInputChange() {
                 <IconActionButton
                   name="重新爬取"
                   desc="清空当前爬取结果与选择，重新输入 URL"
+                  label="重新爬取"
                   :icon="RefreshRight"
                   @click="resetUrlFlow"
                 />
@@ -1210,6 +1304,7 @@ function handleUrlInputChange() {
           <div class="bookmark-upload">
             <p class="input-hint">从 Chrome/Edge/Firefox 导出书签为 HTML 文件后上传。书签将被解析为 Markdown 并存入知识库。</p>
             <el-upload
+              ref="bookmarkUploadRef"
               :auto-upload="false"
               :limit="1"
               accept=".html,.htm"
@@ -1217,9 +1312,20 @@ function handleUrlInputChange() {
               :show-file-list="false"
               drag
             >
-              <el-icon class="upload-icon"><UploadFilled /></el-icon>
-              <div class="upload-text">点击或拖拽书签 HTML 文件到此区域</div>
+              <div
+                class="bookmark-upload-inner"
+                role="button"
+                tabindex="0"
+                aria-label="选择浏览器书签 HTML 文件"
+                @keydown="handleUploadKeydown($event, bookmarkUploadRef)"
+              >
+                <el-icon class="upload-icon"><UploadFilled /></el-icon>
+                <div class="upload-text">点击或拖拽书签 HTML 文件到此区域</div>
+              </div>
             </el-upload>
+            <div v-if="bookmarkError" class="bookmark-error" role="alert">
+              <el-alert :title="bookmarkError" type="error" :closable="false" show-icon />
+            </div>
             <div v-if="bookmarkResult" class="bookmark-result">
               <el-alert
                 :title="`已解析 ${bookmarkResult.totalBookmarks} 条书签（${bookmarkResult.totalFolders} 个文件夹）`"
@@ -1230,6 +1336,7 @@ function handleUrlInputChange() {
               <IconActionButton
                 name="开始编译"
                 desc="将解析出的书签与文件夹编译为知识库页面"
+                label="开始编译"
                 :icon="VideoPlay"
                 variant="primary"
                 :loading="bookmarkCompiling"
@@ -1284,6 +1391,7 @@ function handleUrlInputChange() {
                 <span class="qq-step-title">选择 QQ 导出文件并上传</span>
               </div>
               <el-upload
+                ref="qqUploadRef"
                 drag
                 :auto-upload="false"
                 :limit="1"
@@ -1293,7 +1401,13 @@ function handleUrlInputChange() {
                 accept=".txt,.json,.html,.htm,.xlsx"
                 :disabled="qqStage === 'uploading' || qqStage === 'extracting'"
               >
-                <div class="upload-inner">
+                <div
+                  class="upload-inner"
+                  role="button"
+                  tabindex="0"
+                  aria-label="选择 QQ 导出文件"
+                  @keydown="handleUploadKeydown($event, qqUploadRef)"
+                >
                   <el-icon class="upload-icon"><ArrowDown /></el-icon>
                   <div class="upload-text">将 QQ 导出文件拖到此处，或点击选择</div>
                   <div class="upload-hint">SUPPORT: txt / json / html / xlsx（QQ 导出的聊天记录）</div>
@@ -1407,11 +1521,12 @@ function handleUrlInputChange() {
         </el-tab-pane>
       </el-tabs>
 
-      <!-- QQ / URL / 网页捕获 Tab 自带操作按钮，file/folder/text 共用 submit-bar -->
-      <div v-if="activeTab !== 'qq' && activeTab !== 'url' && activeTab !== 'capture'" class="submit-bar">
+      <!-- QQ / URL / 网页捕获 / 书签 Tab 自带操作按钮，仅 file/folder/text 共用 submit-bar -->
+      <div v-if="activeTab === 'file' || activeTab === 'folder' || activeTab === 'text'" class="submit-bar">
         <IconActionButton
           name="开始编译"
           desc="将当前已配置的来源（文件/文件夹/文本）编译为知识库页面"
+          label="开始编译"
           :icon="VideoPlay"
           size="large"
           variant="primary"
@@ -1422,6 +1537,7 @@ function handleUrlInputChange() {
         <IconActionButton
           name="清空"
           desc="清空当前所有输入来源与配置"
+          label="清空"
           :icon="Delete"
           size="large"
           @click="resetInputs"
@@ -1439,15 +1555,24 @@ function handleUrlInputChange() {
         </div>
         <el-button text :icon="RefreshRight" :loading="uploadsLoading" @click="loadUploads">刷新</el-button>
       </div>
+      <!-- 非 404 的加载失败要有明确错误态，不能把接口故障显示成“空列表” -->
+      <el-alert
+        v-if="uploadsError"
+        :title="uploadsError"
+        type="error"
+        :closable="false"
+        show-icon
+        class="uploads-error"
+      />
       <!-- 首载无内容走 StateBlock（全站方言）；已有内容时重载由「刷新」按钮的 loading 表达 -->
       <StateBlock
-        v-if="uploadsLoading && uploadedDocs.length === 0"
+        v-else-if="uploadsLoading && uploadedDocs.length === 0"
         state="loading"
         loading-text="正在读取已投递的原始文档…"
       />
       <el-empty
         v-else-if="uploadedDocs.length === 0"
-        description="暂无已投递的原始文档（文本粘贴 / URL 投递不产生原始文件）"
+        description="暂无已投递的原始文档（仅文件/文件夹投递会留存原件）"
         :image-size="60"
       />
       <el-table v-else :data="uploadedDocs" size="small" class="uploaded-docs-table">
@@ -1566,6 +1691,10 @@ function handleUrlInputChange() {
   margin-bottom: 8px;
 }
 
+.uploads-error {
+  margin-bottom: 12px;
+}
+
 .uploaded-docs-title {
   margin: 0 0 4px;
   font-family: var(--font-display);
@@ -1607,6 +1736,24 @@ function handleUrlInputChange() {
 
 .upload-inner {
   padding: 32px 0;
+  border-radius: 10px;
+}
+
+.bookmark-upload-inner {
+  border-radius: 10px;
+}
+
+.bookmark-result,
+.bookmark-error {
+  margin-top: 16px;
+}
+
+/* 键盘焦点：文件/书签/QQ 拖拽区与文件夹选择区均可用 Tab 到达 */
+.upload-inner:focus-visible,
+.bookmark-upload-inner:focus-visible,
+.folder-dropzone:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .upload-icon {
@@ -2012,6 +2159,13 @@ function handleUrlInputChange() {
   font-family: var(--font-body);
 }
 
+.url-invalid-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--danger, #c0392b);
+  font-family: var(--font-body);
+}
+
 /* 步骤卡片 */
 .url-step {
   padding: 18px 20px;
@@ -2274,4 +2428,13 @@ function handleUrlInputChange() {
 .url-proxy-probe.probe-warn .probe-tag { background: var(--probe-warn-bg, #fdf3d7); color: var(--probe-warn, #9a6700); }
 .url-proxy-probe.probe-error { color: var(--probe-error, #c62828); }
 .url-proxy-probe.probe-error .probe-tag { background: var(--probe-error-bg, #fdecea); color: var(--probe-error, #c62828); }
+
+/* 769–900px 桌面窄区：七个 Tab 在 769px 只差约 18px 就放不下，Element Plus 会切到箭头滚动、
+   最后一个 Tab 被裁在卡片外。收紧标签左右内边距让七个入口一次可见，避免用户漏看「QQ 聊天记录」。
+   断点必须落在全仓四档白名单内（480/768/900/1100），故复用 compact 档而非新增 800px 档。 */
+@media (max-width: 900px) {
+  .ingest-tabs :deep(.el-tabs__item) {
+    padding: 0 16px;
+  }
+}
 </style>
