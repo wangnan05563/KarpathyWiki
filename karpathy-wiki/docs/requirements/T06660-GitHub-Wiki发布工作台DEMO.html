@@ -21,7 +21,7 @@
   --ink:#101828;
   --ink-2:#344054;
   --muted:#667085;
-  --muted-2:#98a2b3;
+  --muted-2:#667085;
   --line:#e4e7ec;
   --line-strong:#d0d5dd;
   --accent:#1554d1;
@@ -52,7 +52,7 @@
   --ink:#e6edf3;
   --ink-2:#c9d1d9;
   --muted:#9aa4b2;
-  --muted-2:#6e7681;
+  --muted-2:#9aa4b2;
   --line:#2d333b;
   --line-strong:#3b434d;
   --accent:#6ea0ff;
@@ -452,7 +452,8 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
 .search-head kbd{font-size:9px}
 .search-results{max-height:390px;overflow:auto;padding:7px}
 .search-result{width:100%;display:flex;gap:10px;align-items:flex-start;border:0;background:transparent;border-radius:8px;padding:10px;text-align:left}
-.search-result:hover{background:var(--surface-2)}
+.search-result:hover,.search-result.active{background:var(--surface-2)}
+.search-result.active{box-shadow:inset 0 0 0 1px var(--accent)}
 .search-result .icon{width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:0 0 auto}
 .search-result strong{display:block;font-size:12px;color:var(--ink)}
 .search-result small{display:block;color:var(--muted);font-size:9px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:480px}
@@ -502,9 +503,9 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
 .pub-theme{width:32px;height:32px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#e5f6ef;border-radius:8px;display:grid;place-items:center}
 .pub-layout{max-width:1300px;margin:0 auto;display:grid;grid-template-columns:218px minmax(0,760px) 190px;gap:34px;padding:32px 28px 60px;align-items:start}
 .pub-side{position:sticky;top:92px;padding:3px 0}
-.pub-side .label{font-size:9px;letter-spacing:.12em;font-weight:800;color:#7b897f;text-transform:uppercase;margin-bottom:12px}
+.pub-side .label{font-size:9px;letter-spacing:.12em;font-weight:800;color:#5f6d64;text-transform:uppercase;margin-bottom:12px}
 .pub-tree-group{margin-bottom:16px}
-.pub-tree-group .small{font-size:8px;letter-spacing:.08em;color:#91a096;font-weight:700;margin:0 0 5px 7px;text-transform:uppercase}
+.pub-tree-group .small{font-size:8px;letter-spacing:.08em;color:#5f6d64;font-weight:700;margin:0 0 5px 7px;text-transform:uppercase}
 .pub-tree-page{width:100%;border:0;background:transparent;color:#43534b;font-size:10px;line-height:1.4;text-align:left;padding:6px 7px;border-radius:6px;display:flex;gap:5px;align-items:center}
 .pub-tree-page:hover{background:#ecede5;color:#142b22}
 .pub-tree-page.active{background:#e2eee8;color:#0f5e4a;font-weight:700}
@@ -513,7 +514,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
 .pub-kicker{color:#0f725b;font-size:9px;letter-spacing:.16em;font-weight:800;text-transform:uppercase}
 .pub-main h1{font-family:var(--serif);font-size:clamp(27px,3.6vw,40px);line-height:1.16;letter-spacing:-.035em;margin:12px 0 11px;font-weight:600;color:#17271f}
 .pub-summary{color:#66736c;font-size:12px;line-height:1.65;margin:0 0 19px;max-width:620px}
-.pub-meta{display:flex;align-items:center;gap:9px;color:#8b968e;font-size:9px;border-top:1px solid #eee9dd;border-bottom:1px solid #eee9dd;padding:10px 0;margin-bottom:20px;flex-wrap:wrap}
+.pub-meta{display:flex;align-items:center;gap:9px;color:#5f6d64;font-size:9px;border-top:1px solid #eee9dd;border-bottom:1px solid #eee9dd;padding:10px 0;margin-bottom:20px;flex-wrap:wrap}
 .pub-meta .avatar{width:20px;height:20px;border-radius:50%;font-size:8px;background:#d9eee6;color:#0f5e4a}
 .pub-article{font-family:var(--serif);font-size:14.5px;line-height:1.88;color:#33453c;max-width:660px}
 .pub-article h2{font-family:var(--font);font-size:18px;letter-spacing:-.02em;margin:26px 0 8px;color:#17271f}
@@ -525,10 +526,10 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
 .pub-article th,.pub-article td{border:1px solid #dddcd2;padding:7px 9px;text-align:left;vertical-align:top}
 .pub-article th{background:#f0f4ed;color:#17271f;font-weight:700}
 .pub-callout{border:1px solid #cfe4dc;background:#f1f8f4;border-radius:6px;padding:12px 14px;font-family:var(--font);font-size:11px;line-height:1.6;margin:17px 0;color:#315546}
-.pub-foot{display:flex;align-items:center;gap:9px;border-top:1px solid #eee9dd;padding-top:16px;margin-top:26px;color:#8b968e;font-size:9px;flex-wrap:wrap}
+.pub-foot{display:flex;align-items:center;gap:9px;border-top:1px solid #eee9dd;padding-top:16px;margin-top:26px;color:#5f6d64;font-size:9px;flex-wrap:wrap}
 .pub-foot .next{margin-left:auto;color:#0f725b;font-weight:700}
 .pub-aside{position:sticky;top:92px;padding:4px 0}
-.pub-aside .toc-label{color:#7b897f}
+.pub-aside .toc-label{color:#5f6d64}
 .pub-aside .toc-link{color:#56655b;border-left-color:transparent}
 .pub-aside .toc-link:hover{background:#eef2eb;color:#173a2c}
 .pub-aside .toc-link.active{background:#e3efe8;color:#0f5e4a;border-left-color:#0f725b}
@@ -552,7 +553,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
 [data-theme="dark"] .pub-article table{color:#c0d0c5}
 [data-theme="dark"] .pub-article th,.pub-article td{border-color:#34443a}
 [data-theme="dark"] .pub-article th{background:#1d2a23;color:#e7f1ea}
-[data-theme="dark"] .pub-side .label,.pub-aside .toc-label{color:#82978b}
+[data-theme="dark"] .pub-side .label,[data-theme="dark"] .pub-aside .toc-label{color:#82978b}
 [data-theme="dark"] .pub-tree-group .small{color:#82978b}
 [data-theme="dark"] .pub-tree-page{color:#b4c6ba}
 [data-theme="dark"] .pub-tree-page:hover{background:#1b2a22;color:#e4f1e8}
@@ -606,10 +607,11 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
   .pub-top .pub-space{display:none}
 }
 @media (max-width:640px){
+  button{min-height:44px;min-width:44px}
   .topbar{padding:0 14px;gap:9px;height:62px}
   .crumb span,.local-pill{display:none}
   .top-actions{gap:6px}
-  .search-trigger{min-width:0;width:36px;padding:0;justify-content:center}
+  .search-trigger{min-width:44px;width:44px;padding:0;justify-content:center}
   .search-trigger span,kbd{display:none}
   .main{padding:18px 14px 92px}
   .view-head h1,.publish-head h1{font-size:22px}
@@ -645,9 +647,9 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
   .pub-top{padding:0 13px;height:56px;gap:8px}
   .pub-brand small{display:none}
   .pub-brand strong{font-size:12px}
-  .pub-search{min-width:0;width:32px;padding:0;justify-content:center}
+  .pub-search{min-width:44px;width:44px;padding:0;justify-content:center}
   .pub-search span{display:none}
-  .pub-theme{width:32px;height:32px}
+  .pub-theme{min-width:44px;width:44px;height:44px}
   .pub-main{padding:22px 18px 30px}
   .pub-main h1{font-size:28px}
   .pub-article{font-size:13px}
@@ -706,7 +708,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
     <nav class="nav" aria-label="主导航">
       <div class="nav-label">工作台</div>
       <button class="nav-item active" type="button" data-view="dashboard"><svg class="ico"><use href="#i-home"/></svg><span>仪表盘</span></button>
-      <button class="nav-item" type="button" data-view="library"><svg class="ico"><use href="#i-library"/></svg><span>内容库</span><span class="pill pill-muted">127</span></button>
+      <button class="nav-item" type="button" data-view="library"><svg class="ico"><use href="#i-library"/></svg><span>内容库</span><span class="pill pill-muted" id="libraryCount">10</span></button>
       <button class="nav-item" type="button" data-view="publish"><svg class="ico"><use href="#i-send"/></svg><span>发布空间</span><span class="beta">NEW</span></button>
       <button class="nav-item" type="button" data-view="review"><svg class="ico"><use href="#i-review"/></svg><span>审阅队列</span><span class="badge" id="navReviewCount">3</span></button>
       <div class="nav-label" style="margin-top:16px">工具</div>
@@ -744,15 +746,15 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
           <div class="hero-copy">
             <div class="eyebrow"><span class="line"></span> Publish 3.1 / Local first</div>
             <h1>把知识库，发布成一份<br><em>值得引用</em>的 Wiki。</h1>
-            <p>从 127 篇本地笔记中选出 6 篇，生成带检查、快照和回滚的只读站点。Git 只是出口，不是新的内容源。</p>
+            <p id="heroCopy">从 10 篇本地笔记中选出 6 篇，生成带检查、快照和回滚的只读站点。Git 只是出口，不是新的内容源。</p>
             <div class="hero-actions">
               <button class="btn btn-primary" type="button" data-view="publish"><svg class="ico"><use href="#i-send"/></svg>继续发布</button>
               <button class="btn btn-ghost" type="button" data-action="public"><svg class="ico"><use href="#i-globe"/></svg>预览公开站点</button>
             </div>
             <div class="hero-stats">
-              <div class="hero-stat"><strong>127</strong><span>本地页面</span></div>
-              <div class="hero-stat"><strong>6</strong><span>已选发布</span></div>
-              <div class="hero-stat"><strong>3</strong><span>待审阅</span></div>
+              <div class="hero-stat"><strong id="heroLocalCount">10</strong><span>本地页面</span></div>
+              <div class="hero-stat"><strong id="heroSelected">6</strong><span>已选发布</span></div>
+              <div class="hero-stat"><strong id="heroReview">3</strong><span>待审阅</span></div>
               <div class="hero-stat"><strong id="heroSnapshot">v2</strong><span>当前快照</span></div>
             </div>
           </div>
@@ -781,24 +783,24 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
             <div class="space-overview">
               <div class="space-tile"><svg class="ico lg"><use href="#i-send"/></svg></div>
               <div><div class="name">研究笔记 · 公开版</div><div class="meta">research-notes / 公开只读 / 本地托管</div></div>
-              <div class="right"><strong>6 / 10</strong><small>页面已选</small></div>
+              <div class="right"><strong id="dashSelected">6 / 9</strong><small>页面已选</small></div>
             </div>
-            <div class="space-progress" aria-label="发布准备度 60%"><span></span></div>
-            <div class="space-foot"><span>准备度 <b>60%</b> · 2 条提醒待确认</span><span>下次快照：<b>手动发布</b></span></div>
+            <div class="space-progress" id="dashProgress" aria-label="发布准备度 60%"><span></span></div>
+            <div class="space-foot" id="dashSpaceFoot"><span>准备度 <b>60%</b> · 2 条提醒待确认</span><span>下次快照：<b>手动发布</b></span></div>
             <div class="quick-row">
-              <button class="quick-action" type="button" data-view="publish"><svg class="ico"><use href="#i-review"/></svg><div><strong>运行发布检查</strong><small>2 个提醒</small></div></button>
+              <button class="quick-action" type="button" data-view="publish"><svg class="ico"><use href="#i-review"/></svg><div><strong>运行发布检查</strong><small id="dashWarnings">2 个提醒</small></div></button>
               <button class="quick-action" type="button" data-action="git"><svg class="ico"><use href="#i-git"/></svg><div><strong>导出到 Git</strong><small>临时 index</small></div></button>
               <button class="quick-action" type="button" data-action="public"><svg class="ico"><use href="#i-globe"/></svg><div><strong>查看公开站点</strong><small>只读预览</small></div></button>
             </div>
           </section>
 
           <section class="panel span-5 health-card">
-            <div class="panel-head"><div><div class="title">发布健康</div><span class="sub">最近一次检查 · 11-27 18:42</span></div><span class="pill pill-blue">92 / 100</span></div>
-            <div class="health-score"><div class="health-ring"><span>92<small>HEALTH</small></span></div><div class="health-copy"><strong>可以发布</strong><span>1 个链接建议、1 个 AI 标记待确认，均不阻断。</span></div></div>
+            <div class="panel-head"><div><div class="title">发布健康</div><span class="sub">最近一次检查 · 11-27 18:42</span></div><span class="pill pill-blue" id="healthScorePill">92 / 100</span></div>
+            <div class="health-score"><div class="health-ring"><span id="healthScore">92<small>HEALTH</small></span></div><div class="health-copy"><strong id="healthHeadline">可以发布</strong><span id="healthSummary">1 个链接建议、1 个 AI 标记待确认，均不阻断。</span></div></div>
             <div class="health-list">
               <div class="health-row"><svg class="ico" style="color:var(--mint)"><use href="#i-check-circle"/></svg><span>私密页面隔离</span><strong style="color:var(--mint)">通过</strong></div>
-              <div class="health-row"><svg class="ico" style="color:var(--amber)"><use href="#i-alert"/></svg><span>内链完整性</span><strong style="color:var(--amber)">1 个提醒</strong></div>
-              <div class="health-row"><svg class="ico" style="color:var(--amber)"><use href="#i-spark"/></svg><span>AI 内容标记</span><strong style="color:var(--amber)">1 个待确认</strong></div>
+              <div class="health-row"><svg class="ico" style="color:var(--amber)"><use href="#i-alert"/></svg><span>内链完整性</span><strong id="healthLink" style="color:var(--amber)">1 个提醒</strong></div>
+              <div class="health-row"><svg class="ico" style="color:var(--amber)"><use href="#i-spark"/></svg><span>AI 内容标记</span><strong id="healthAi" style="color:var(--amber)">1 个待确认</strong></div>
               <div class="health-row"><svg class="ico" style="color:var(--mint)"><use href="#i-lock"/></svg><span>敏感信息扫描</span><strong style="color:var(--mint)">通过</strong></div>
             </div>
           </section>
@@ -827,7 +829,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
               <g fill="var(--accent)"><circle cx="105" cy="36" r="5"/><circle cx="161" cy="66" r="7"/><circle cx="219" cy="26" r="4"/></g>
               <g fill="var(--mint)"><circle cx="48" cy="77" r="4"/><circle cx="254" cy="83" r="4"/><circle cx="122" cy="95" r="3"/><circle cx="190" cy="98" r="3"/></g>
             </svg></div>
-            <div class="graph-legend"><span><i style="background:var(--accent)"></i>产品 / 研究</span><span><i style="background:var(--mint)"></i>运维 / 设计</span><span>248 节点 · 594 边</span></div>
+            <div class="graph-legend"><span><i style="background:var(--accent)"></i>产品 / 研究</span><span><i style="background:var(--mint)"></i>运维 / 设计</span><span id="graphStats">10 节点 · 594 边</span></div>
           </section>
         </div>
       </section>
@@ -837,7 +839,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
         <div class="view-head"><div><h1>内容库</h1><p>Markdown 是唯一内容源。发布空间只引用页面，不复制页面。</p></div><div class="actions"><button class="btn btn-ghost" type="button" data-action="search"><svg class="ico"><use href="#i-search"/></svg>搜索</button><button class="btn btn-primary" type="button" data-view="publish"><svg class="ico"><use href="#i-send"/></svg>去发布</button></div></div>
         <div class="lib-toolbar"><div class="field"><svg class="ico"><use href="#i-search"/></svg><input id="librarySearch" type="search" placeholder="搜索标题、路径或标签…" aria-label="搜索内容库"></div><div class="chip-row" id="libraryFilters"><button class="filter-chip active" type="button" data-filter="all">全部</button><button class="filter-chip" type="button" data-filter="ready">可发布</button><button class="filter-chip" type="button" data-filter="ai">AI 标记</button><button class="filter-chip" type="button" data-filter="private">私有</button></div></div>
         <div class="library-grid">
-          <aside class="panel tree-panel"><div class="panel-head"><div><div class="title">页面树</div><span class="sub">127 页 / 10 个目录</span></div></div><div class="tree-search"><div class="field"><svg class="ico"><use href="#i-search"/></svg><input id="treeSearch" type="search" placeholder="过滤页面…" aria-label="过滤页面树"></div></div><div id="libraryTree"></div></aside>
+          <aside class="panel tree-panel"><div class="panel-head"><div><div class="title">页面树</div><span class="sub" id="libraryTreeCount">10 页 / 6 个目录</span></div></div><div class="tree-search"><div class="field"><svg class="ico"><use href="#i-search"/></svg><input id="treeSearch" type="search" placeholder="过滤页面…" aria-label="过滤页面树"></div></div><div id="libraryTree"></div></aside>
           <div><div class="lib-cards" id="libraryCards"></div></div>
         </div>
       </section>
@@ -859,7 +861,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
               <div class="preview-kicker">KarpathyWiki / Research notes</div>
               <h2 id="previewTitle">从笔记到发布：KarpathyWiki 的三期路线</h2>
               <p class="summary" id="previewSummary">三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。这篇路线说明发布为什么必须是快照，而不是一次不可逆的上传。</p>
-              <div class="preview-meta"><span class="avatar">WN</span><span>王南</span><span>·</span><span>更新于今天 10:24</span><span>·</span><span id="previewReadTime">8 分钟阅读</span></div>
+              <div class="preview-meta"><span class="avatar">WN</span><span>王南</span><span>·</span><span id="previewUpdated">更新于今天 10:24</span><span>·</span><span id="previewReadTime">8 分钟阅读</span></div>
               <div class="preview-article" id="previewBody">
                 <p>一份知识库的价值，不只在于“我能查到”，还在于“我能把它交给别人读”。三期把检索、问答和图谱做完了，但公开阅读仍然需要登录工作台。</p>
                 <h3>发布不是上传，是构建</h3>
@@ -869,7 +871,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
                 <table><thead><tr><th>边界</th><th>规则</th><th>结果</th></tr></thead><tbody><tr><td>内容</td><td>只编译 allowlist</td><td>私密页零进入</td></tr><tr><td>AI</td><td>公开站点默认不调模型</td><td>成本与隐私可控</td></tr><tr><td>分发</td><td>Git 只做下游导出</td><td>不引入双向冲突</td></tr></tbody></table>
                 <p>Demo 的右侧检查面板会把这三件事变成可见的发布门：链接、密钥、AI 标记、摘要和可见性。</p>
               </div>
-              <div class="preview-foot"><span>快照 v2 · 6 页</span><span>·</span><span>公开只读</span><span class="next">上一篇 · 为什么引用溯源比答案更重要 →</span></div>
+              <div class="preview-foot" id="previewFoot"><span>快照 v2 · 6 页</span><span>·</span><span>公开只读</span><span class="next">上一篇 · 为什么引用溯源比答案更重要 →</span></div>
             </div>
           </section>
 
@@ -880,9 +882,10 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
               <div class="gate-item pass" id="gateLink"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>内链完整性</strong><small>所有已选页面都有目标</small></div><span class="state">PASS</span></div>
               <div class="gate-item pass"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>敏感信息扫描</strong><small>未发现密钥、Token、私有路径</small></div><span class="state">PASS</span></div>
               <div class="gate-item warn" id="gateAi"><svg class="ico"><use href="#i-spark"/></svg><div><strong>AI 内容标记</strong><small>1 篇页面含 AI 生成摘要，需确认</small></div><span class="state">WARN</span></div>
-              <div class="gate-item pass"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>页面摘要</strong><small>6 / 6 页有摘要与更新时间</small></div><span class="state">PASS</span></div>
+              <div class="gate-item pass" id="gateSummary"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>页面摘要</strong><small id="gateSummaryText">6 / 6 页有摘要与更新时间</small></div><span class="state">PASS</span></div>
               <div class="gate-item pass"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>可见性与权限</strong><small>公开只读；私有页不可选</small></div><span class="state">PASS</span></div>
-              <div class="gate-item pass"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>资源体积</strong><small>6.4 MB / 20 MB 配额</small></div><span class="state">PASS</span></div>
+              <div class="gate-item block" id="gateReview"><svg class="ico"><use href="#i-alert"/></svg><div><strong>审阅门（strict）</strong><small id="gateReviewText">3 项待审阅 · 0 项退回</small></div><span class="state">BLOCK</span></div>
+              <div class="gate-item pass" id="gateAssets"><svg class="ico"><use href="#i-check-circle"/></svg><div><strong>资源体积</strong><small id="gateAssetsText">6.4 MB / 20 MB 配额</small></div><span class="state">PASS</span></div>
             </div>
             <div class="ack-row"><input id="publishAck" type="checkbox"><label for="publishAck" id="ackLabel">我已确认 1 条发布提醒：1 篇 AI 生成摘要待人工复核。</label></div>
             <div class="gate-actions">
@@ -890,7 +893,7 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
               <button class="btn btn-ghost" id="gitExportBtn" type="button" data-action="git"><svg class="ico"><use href="#i-git"/></svg>导出到 Git</button>
             </div>
             <div class="gate-meta"><span>最近检查：11-27 18:42</span><span>预计 12s</span></div>
-            <div class="snapshot-mini"><div class="snapshot-mini-head"><strong>快照历史</strong><button type="button" data-action="rollback">查看全部</button></div><div class="snap-row"><svg class="ico"><use href="#i-clock"/></svg><strong>v2</strong><span class="meta">11-27 18:42</span><span class="pill pill-green">当前</span></div><div class="snap-row"><svg class="ico"><use href="#i-clock"/></svg><strong>v1</strong><span class="meta">11-26 11:08</span><span class="pill pill-muted">归档</span></div></div>
+            <div class="snapshot-mini"><div class="snapshot-mini-head"><strong>快照历史</strong><button type="button" data-action="rollback">查看全部</button></div><div id="snapshotMiniList"></div></div>
           </aside>
         </div>
       </section>
@@ -911,21 +914,21 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
     <div class="sheet-head"><span class="pill pill-blue"><svg class="ico" style="width:12px;height:12px"><use href="#i-file"/></svg>页面</span><span class="path" id="readerPath">research/roadmap.md</span><span class="spacer"></span><button class="icon-btn" type="button" data-close="readerModal" aria-label="关闭阅读器"><svg class="ico"><use href="#i-x"/></svg></button></div>
     <div class="reader-grid">
       <aside class="reader-toc"><div class="toc-label">On this page</div><div id="readerToc"></div></aside>
-      <article class="reader-main"><div class="reader-kicker">KarpathyWiki / Research notes</div><h1 id="readerTitle">从笔记到发布：KarpathyWiki 的三期路线</h1><p class="summary" id="readerSummary">三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。</p><div class="reader-meta"><span class="avatar">WN</span><span>王南</span><span>·</span><span>更新于今天 10:24</span><span id="readerAiBadge"></span></div><div class="reader-article" id="readerArticle"></div></article>
+      <article class="reader-main"><div class="reader-kicker">KarpathyWiki / Research notes</div><h1 id="readerTitle">从笔记到发布：KarpathyWiki 的三期路线</h1><p class="summary" id="readerSummary">三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。</p><div class="reader-meta"><span class="avatar">WN</span><span>王南</span><span>·</span><span id="readerUpdated">更新于今天 10:24</span><span id="readerAiBadge"></span></div><div class="reader-article" id="readerArticle"></div></article>
       <aside class="reader-aside"><div class="aside-label">Ask this wiki</div><div class="ai-card"><div class="head"><div class="icon"><svg class="ico"><use href="#i-spark"/></svg></div><strong>基于当前页面回答</strong></div><p class="answer" id="readerAnswer">发布被设计成一次可复现的构建：选页、检查、生成快照。私有页面不会进入编译，公开站点默认不调用模型。</p><div class="citation"><b>[1]</b><span>《从笔记到发布》 · 第 3 节</span></div><div class="citation"><b>[2]</b><span>发布检查项：可见性 / 密钥 / 内链</span></div><span class="quiet">AI 仅在工作台内可用；公开站点不触达模型。</span></div><div class="aside-tools"><button type="button" data-action="copy" data-page="roadmap"><svg class="ico"><use href="#i-copy"/></svg>复制 Markdown</button><button type="button" data-action="public"><svg class="ico"><use href="#i-globe"/></svg>在公开站点打开</button><button type="button" data-action="git"><svg class="ico"><use href="#i-git"/></svg>导出此空间</button></div></aside>
     </div>
-    <div class="sheet-foot"><span>快照 v2</span><span>·</span><span>公开只读</span><span class="next">下一篇 · 为什么引用溯源比答案更重要 →</span></div>
+    <div class="sheet-foot" id="readerFoot"><span>快照 v2</span><span>·</span><span>公开只读</span><span class="next">下一篇 · 为什么引用溯源比答案更重要 →</span></div>
   </div>
 </div>
 
 <!-- ========== 搜索 ========== -->
 <div class="modal search-modal" id="searchModal" role="dialog" aria-modal="true" aria-label="全局搜索">
-  <div class="search-sheet"><div class="search-head"><svg class="ico"><use href="#i-search"/></svg><input id="searchInput" type="search" placeholder="搜索标题、正文、标签…" autocomplete="off" aria-label="搜索"><kbd>ESC</kbd></div><div class="search-results" id="searchResults"></div><div class="search-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span style="margin-left:auto">本地索引 · 不联网</span></div></div>
+  <div class="search-sheet"><div class="search-head"><svg class="ico"><use href="#i-search"/></svg><input id="searchInput" type="search" placeholder="搜索标题、正文、标签…" autocomplete="off" aria-label="搜索" aria-controls="searchResults" aria-autocomplete="list" aria-activedescendant=""><kbd>ESC</kbd></div><div class="search-results" id="searchResults" role="listbox" aria-label="搜索结果"></div><div class="search-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span style="margin-left:auto">本地索引 · 不联网</span></div></div>
 </div>
 
 <!-- ========== 发布进度 ========== -->
 <div class="modal" id="publishModal" role="dialog" aria-modal="true" aria-labelledby="publishModalTitle">
-  <div class="search-sheet small-sheet"><div class="body"><h2 id="publishModalTitle">正在生成发布快照</h2><p>发布是一个构建过程：检查 → 渲染 → 生成索引 → 写入快照目录。</p><div class="publish-steps"><div class="publish-step" id="stepCheck"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>发布检查</strong><div style="font-size:9px;color:inherit">链接 / 密钥 / 可见性 / AI 标记</div></div></div><div class="publish-step" id="stepRender"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>渲染页面</strong><div style="font-size:9px;color:inherit">复用工作台渲染器 · 清洗 HTML</div></div></div><div class="publish-step" id="stepIndex"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>生成搜索索引</strong><div style="font-size:9px;color:inherit">仅公开页面进入索引</div></div></div><div class="publish-step" id="stepSnapshot"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>写入快照</strong><div style="font-size:9px;color:inherit">manifest + current 指针</div></div></div></div><div class="progress-wrap"><div class="progress-track"><span id="publishProgress"></span></div><div class="progress-label"><span id="publishStage">准备中</span><span id="publishPercent">0%</span></div></div><div class="modal-actions"><button class="btn btn-ghost" type="button" data-close="publishModal" id="publishCancel">取消</button><button class="btn btn-primary" type="button" id="publishDone" disabled>完成</button></div></div></div>
+  <div class="search-sheet small-sheet"><div class="body"><h2 id="publishModalTitle">正在生成发布快照</h2><p>发布是一个构建过程：检查 → 渲染 → 生成索引 → 写入快照目录。</p><div class="publish-steps"><div class="publish-step" id="stepCheck"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>发布检查</strong><div style="font-size:9px;color:inherit">链接 / 密钥 / 可见性 / AI 标记</div></div></div><div class="publish-step" id="stepRender"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>渲染页面</strong><div style="font-size:9px;color:inherit">复用工作台渲染器 · 清洗 HTML</div></div></div><div class="publish-step" id="stepIndex"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>生成搜索索引</strong><div style="font-size:9px;color:inherit">仅公开页面进入索引</div></div></div><div class="publish-step" id="stepSnapshot"><div class="check"><svg class="ico"><use href="#i-check"/></svg></div><div><strong>写入快照</strong><div style="font-size:9px;color:inherit">manifest + current 指针</div></div></div></div><div class="progress-wrap"><div class="progress-track"><span id="publishProgress"></span></div><div class="progress-label"><span id="publishStage">准备中</span><span id="publishPercent">0%</span></div></div><div class="modal-actions"><button class="btn btn-ghost" type="button" id="publishCancel">取消</button><button class="btn btn-primary" type="button" id="publishDone" disabled>完成</button></div></div></div>
 </div>
 
 <!-- ========== Git 导出 ========== -->
@@ -935,8 +938,8 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
 
 <!-- ========== 公开站点 ========== -->
 <div class="public-preview" id="publicPreview" aria-hidden="true">
-  <header class="pub-top"><div class="pub-brand"><div class="mark">K</div><div><strong>研究笔记</strong><small>KARPATHY WIKI / PUBLIC</small></div></div><div class="pub-space">research-notes · 6 篇公开页</div><div class="right"><button class="pub-search" type="button" data-action="search"><svg class="ico"><use href="#i-search"/></svg><span>搜索这个空间</span></button><button class="pub-theme" type="button" data-action="theme" aria-label="切换主题"><svg class="ico"><use href="#i-moon"/></svg></button><span class="pill" style="background:rgba(127,231,212,.12);color:#7fe7d4">只读</span></div></header>
-  <div class="pub-layout"><aside class="pub-side"><div class="label">Contents</div><div id="publicTree"></div></aside><main class="pub-main"><div class="pub-kicker">KarpathyWiki / Research notes</div><h1 id="publicTitle">从笔记到发布：KarpathyWiki 的三期路线</h1><p class="pub-summary" id="publicSummary">三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。</p><div class="pub-meta"><span class="avatar">WN</span><span>王南</span><span>·</span><span>更新于今天 10:24</span><span>·</span><span>快照 v2</span></div><div class="pub-article" id="publicArticle"></div><div class="pub-foot"><span>快照 v2 · 6 页 · 公开只读</span><span class="next">下一篇 · 为什么引用溯源比答案更重要 →</span></div></main><aside class="pub-aside"><div class="toc-label">On this page</div><div id="publicToc"></div><div class="pub-tools"><button type="button" data-action="copy" data-page="roadmap"><svg class="ico"><use href="#i-copy"/></svg>复制 Markdown</button><button type="button" data-action="share"><svg class="ico"><use href="#i-link"/></svg>复制分享链接</button><button type="button" data-action="close-public"><svg class="ico"><use href="#i-x"/></svg>关闭预览</button></div></aside></div>
+  <header class="pub-top"><div class="pub-brand"><div class="mark">K</div><div><strong>研究笔记</strong><small>KARPATHY WIKI / PUBLIC</small></div></div><div class="pub-space" id="publicSpaceCount">research-notes · 6 篇公开页</div><div class="right"><button class="pub-search" type="button" data-action="search"><svg class="ico"><use href="#i-search"/></svg><span>搜索这个空间</span></button><button class="pub-theme" type="button" data-action="theme" aria-label="切换主题"><svg class="ico"><use href="#i-moon"/></svg></button><span class="pill" style="background:rgba(127,231,212,.12);color:#7fe7d4">只读</span></div></header>
+  <div class="pub-layout"><aside class="pub-side"><div class="label">Contents</div><div id="publicTree"></div></aside><main class="pub-main"><div class="pub-kicker">KarpathyWiki / Research notes</div><h1 id="publicTitle">从笔记到发布：KarpathyWiki 的三期路线</h1><p class="pub-summary" id="publicSummary">三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。</p><div class="pub-meta" id="publicMeta"><span class="avatar">WN</span><span>王南</span><span>·</span><span>更新于今天 10:24</span><span>·</span><span>快照 v2</span></div><div class="pub-article" id="publicArticle"></div><div class="pub-foot" id="publicFoot"><span>快照 v2 · 6 页 · 公开只读</span><span class="next">下一篇 · 为什么引用溯源比答案更重要 →</span></div></main><aside class="pub-aside"><div class="toc-label">On this page</div><div id="publicToc"></div><div class="pub-tools"><button type="button" data-action="copy" data-page="roadmap"><svg class="ico"><use href="#i-copy"/></svg>复制 Markdown</button><button type="button" data-action="share"><svg class="ico"><use href="#i-link"/></svg>复制分享链接</button><button type="button" data-action="close-public"><svg class="ico"><use href="#i-x"/></svg>关闭预览</button></div></aside></div>
   <button class="pub-close" type="button" data-action="close-public">退出预览 ×</button>
   <div class="pub-mobile-bar"><button type="button" data-action="close-public"><svg class="ico"><use href="#i-home"/></svg>返回工作台</button><button type="button" data-action="search"><svg class="ico"><use href="#i-search"/></svg>搜索</button><button type="button" data-action="copy" data-page="roadmap"><svg class="ico"><use href="#i-copy"/></svg>复制</button><button type="button" data-action="theme"><svg class="ico"><use href="#i-moon"/></svg>主题</button></div>
 </div>
@@ -951,22 +954,22 @@ kbd{font-family:inherit;font-size:10px;color:var(--muted);border:1px solid var(-
    数据层：Demo 内的最小内容模型。真实实现应由 API 提供。
    ============================================================ */
 const pages = [
-  {id:'roadmap', title:'从笔记到发布：KarpathyWiki 的三期路线', path:'strategy/roadmap.md', section:'产品', tags:['路线','三期','发布'], summary:'三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。', body:'roadmap', selected:true, ai:false, state:'ready', words:1860, updated:'今天 10:24', read:8},
-  {id:'citation', title:'为什么引用溯源比答案更重要', path:'research/citation.md', section:'研究方法', tags:['AI','引用','检索'], summary:'没有引用的答案只是观点；有引用的答案才是知识库的一部分。', body:'citation', selected:true, ai:false, state:'ready', words:2340, updated:'今天 09:12', read:11},
-  {id:'graph', title:'知识图谱的三种读法', path:'research/graph.md', section:'研究方法', tags:['图谱','实体','关系'], summary:'图谱不是装饰，而是一种让“距离”变得可见的阅读方式。', body:'graph', selected:true, ai:true, state:'ready', words:1650, updated:'昨天 18:40', read:7},
-  {id:'publish-check', title:'发布前检查清单', path:'ops/publish-check.md', section:'运维', tags:['发布','检查','安全'], summary:'链接、密钥、可见性和 AI 标记——发布前必须回答的四个问题。', body:'check', selected:true, ai:false, state:'ready', words:980, updated:'昨天 16:20', read:5},
-  {id:'local-first', title:'本地优先不是拒绝云', path:'product/local-first.md', section:'产品', tags:['本地优先','同步','边界'], summary:'本地优先是一种默认，而不是一种教条：内容先属于你，再选择去哪里。', body:'local', selected:true, ai:false, state:'ready', words:1420, updated:'11-25 14:06', read:6},
-  {id:'theme', title:'八套主题背后的可读性约束', path:'design/theme.md', section:'设计', tags:['主题','对比度','可访问性'], summary:'主题不是换颜色，而是在不同底色上重新保证文字的可读性。', body:'theme', selected:false, ai:false, state:'ready', words:1150, updated:'11-25 11:40', read:5},
-  {id:'mcp', title:'MCP 与知识库的边界', path:'integrations/mcp.md', section:'集成', tags:['MCP','Agent','权限'], summary:'让外部 Agent 读知识库之前，先决定它不能读什么。', body:'mcp', selected:false, ai:true, state:'ready', words:2100, updated:'11-24 19:02', read:9},
-  {id:'release', title:'0.1.202611261 发布记录', path:'ops/release.md', section:'运维', tags:['版本','发布','安装包'], summary:'一次构建、一次部署、一次 GitHub Release 的可追溯记录。', body:'release', selected:false, ai:false, state:'ready', words:760, updated:'11-24 10:30', read:3},
-  {id:'mobile', title:'移动端阅读的 320px 下限', path:'design/mobile.md', section:'设计', tags:['移动端','响应式','可读性'], summary:'窄屏不是把桌面缩小，而是重新决定什么应该被折叠。', body:'mobile', selected:true, ai:false, state:'ready', words:880, updated:'11-23 17:10', read:4},
-  {id:'private', title:'内部实验：未公开的检索日志', path:'private/search-log.md', section:'私有', tags:['私有','日志'], summary:'这篇页面只存在于本地实验，不应出现在任何发布快照中。', body:'private', selected:false, ai:false, state:'private', words:660, updated:'11-22 20:13', read:3}
+  {id:'roadmap', title:'从笔记到发布：KarpathyWiki 的三期路线', path:'strategy/roadmap.md', section:'产品', tags:['路线','三期','发布'], summary:'三期解决“把资料编译成知识”，Publish 3.1 解决“把知识安全地交出去”。', body:'roadmap', selected:true, ai:false, state:'ready', words:1860, updated:'今天 10:24', read:8, assets:1700000},
+  {id:'citation', title:'为什么引用溯源比答案更重要', path:'research/citation.md', section:'研究方法', tags:['AI','引用','检索'], summary:'没有引用的答案只是观点；有引用的答案才是知识库的一部分。', body:'citation', selected:true, ai:false, state:'ready', words:2340, updated:'今天 09:12', read:11, assets:1600000},
+  {id:'graph', title:'知识图谱的三种读法', path:'research/graph.md', section:'研究方法', tags:['图谱','实体','关系'], summary:'图谱不是装饰，而是一种让“距离”变得可见的阅读方式。', body:'graph', selected:true, ai:true, state:'ready', words:1650, updated:'昨天 18:40', read:7, assets:1150000},
+  {id:'publish-check', title:'发布前检查清单', path:'ops/publish-check.md', section:'运维', tags:['发布','检查','安全'], summary:'链接、密钥、可见性和 AI 标记——发布前必须回答的四个问题。', body:'check', selected:true, ai:false, state:'ready', words:980, updated:'昨天 16:20', read:5, assets:800000},
+  {id:'local-first', title:'本地优先不是拒绝云', path:'product/local-first.md', section:'产品', tags:['本地优先','同步','边界'], summary:'本地优先是一种默认，而不是一种教条：内容先属于你，再选择去哪里。', body:'local', selected:true, ai:false, state:'ready', words:1420, updated:'11-25 14:06', read:6, assets:1000000},
+  {id:'theme', title:'八套主题背后的可读性约束', path:'design/theme.md', section:'设计', tags:['主题','对比度','可访问性'], summary:'主题不是换颜色，而是在不同底色上重新保证文字的可读性。', body:'theme', selected:false, ai:false, state:'ready', words:1150, updated:'11-25 11:40', read:5, assets:420000},
+  {id:'mcp', title:'MCP 与知识库的边界', path:'integrations/mcp.md', section:'集成', tags:['MCP','Agent','权限'], summary:'让外部 Agent 读知识库之前，先决定它不能读什么。', body:'mcp', selected:false, ai:true, state:'ready', words:2100, updated:'11-24 19:02', read:9, assets:680000},
+  {id:'release', title:'0.1.202611261 发布记录', path:'ops/release.md', section:'运维', tags:['版本','发布','安装包'], summary:'一次构建、一次部署、一次 GitHub Release 的可追溯记录。', body:'release', selected:false, ai:false, state:'ready', words:760, updated:'11-24 10:30', read:3, assets:500000},
+  {id:'mobile', title:'移动端阅读的 320px 下限', path:'design/mobile.md', section:'设计', tags:['移动端','响应式','可读性'], summary:'窄屏不是把桌面缩小，而是重新决定什么应该被折叠。', body:'mobile', selected:true, ai:false, state:'ready', words:880, updated:'11-23 17:10', read:4, assets:150000},
+  {id:'private', title:'内部实验：未公开的检索日志', path:'private/search-log.md', section:'私有', tags:['私有','日志'], summary:'这篇页面只存在于本地实验，不应出现在任何发布快照中。', body:'private', selected:false, ai:false, state:'private', words:660, updated:'11-22 20:13', read:3, assets:350000}
 ];
 
 const reviews = [
-  {id:'r1', kind:'ai', tag:'AI 内容', title:'AI 生成的摘要缺少来源编号', page:'知识图谱的三种读法', desc:'页面包含 AI 生成的摘要，未标注来源编号与生成时间。公开前建议补一条「生成方式」脚注。', owner:'王南', time:'12 分钟前', pill:'P1', color:'amber'},
-  {id:'r2', kind:'link', tag:'链接', title:'内链指向了一个未发布页面', page:'为什么引用溯源比答案更重要', desc:'正文引用了“内部实验：未公开的检索日志”，该页面为 private。发布时会被自动移除，但建议改成公开说明。', owner:'王南', time:'36 分钟前', pill:'P1', color:'amber'},
-  {id:'r3', kind:'privacy', tag:'隐私', title:'分享链接缺少过期时间', page:'研究笔记 · 公开版', desc:'当前空间为公开只读，不需要分享 token；如果切换到 unlisted，建议设置 7 天过期。', owner:'系统检查', time:'1 小时前', pill:'建议', color:'violet'}
+  {id:'r1', kind:'ai', tag:'AI 内容', title:'AI 生成的摘要缺少来源编号', pageId:'graph', page:'知识图谱的三种读法', desc:'页面包含 AI 生成的摘要，未标注来源编号与生成时间。公开前建议补一条「生成方式」脚注。', owner:'王南', time:'12 分钟前', pill:'P1', color:'amber', status:'pending', decision:null, reviewer:null, decidedAt:null},
+  {id:'r2', kind:'link', tag:'链接', title:'内链指向了一个未发布页面', pageId:'citation', page:'为什么引用溯源比答案更重要', desc:'正文引用了“内部实验：未公开的检索日志”，该页面为 private。发布时会被自动移除，但建议改成公开说明。', owner:'王南', time:'36 分钟前', pill:'P1', color:'amber', status:'pending', decision:null, reviewer:null, decidedAt:null},
+  {id:'r3', kind:'privacy', tag:'隐私', title:'分享链接缺少过期时间', pageId:null, page:'研究笔记 · 公开版', desc:'当前空间为公开只读，不需要分享 token；如果切换到 unlisted，建议设置 7 天过期。', owner:'系统检查', time:'1 小时前', pill:'建议', color:'violet', status:'pending', decision:null, reviewer:null, decidedAt:null}
 ];
 
 const docs = {
@@ -1038,6 +1041,11 @@ const docs = {
   }
 };
 
+const snapshots = [
+  {id:'v2', pageIds:['roadmap','citation','graph','publish-check','local-first','mobile'], createdAt:new Date(Date.now() - 45 * 60000).toISOString(), visibility:'public', current:true},
+  {id:'v1', pageIds:['roadmap','citation','graph','publish-check','local-first'], createdAt:new Date(Date.now() - 26 * 3600000).toISOString(), visibility:'public', current:false}
+];
+
 /* ============================================================
    基础工具
    ============================================================ */
@@ -1054,9 +1062,20 @@ const state = {
   libraryQuery:'',
   treeQuery:'',
   activePage:'roadmap',
-  published:false,
+  publicActivePage:'roadmap',
+  publicIds:null,
+  publicSnapshotId:null,
+  publicOpener:null,
+  searchScope:'workbench',
+  searchActive:0,
+  published:true,
   gitDone:false,
-  lastSnapshot:'v2'
+  lastSnapshot:'v2',
+  publishBusy:false,
+  publishCancelled:false,
+  publishToken:0,
+  modalFocus:null,
+  modalOpener:null
 };
 
 function showToast(text, type = 'ok'){
@@ -1074,13 +1093,43 @@ function icon(name, cls='ico'){
 }
 
 function formatNumber(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function escapeHtml(value){ return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char])); }
+function formatSize(bytes){ return `${(bytes / 1000000).toFixed(bytes % 1000000 ? 1 : 0)} MB`; }
+function formatTime(iso){
+  const date = new Date(iso);
+  const age = Date.now() - date.getTime();
+  if(age >= 0 && age < 60000) return '刚刚';
+  return `${String(date.getMonth() + 1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')} ${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
+}
+function reviewTime(iso){ return new Date(iso).toLocaleString('zh-CN', {month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false}); }
 
 function selectedPages(){
   return pages.filter(p => state.selected.has(p.id) && p.state !== 'private');
 }
 
 function currentPage(){
-  return pages.find(p => p.id === state.activePage) || selectedPages()[0] || pages[0];
+  return pages.find(p => p.id === state.activePage) || selectedPages()[0] || null;
+}
+
+function currentSnapshot(){ return snapshots.find(s => s.id === state.lastSnapshot) || snapshots[0]; }
+
+function snapshotMetrics(snapshot){
+  const ids = new Set(snapshot.pageIds);
+  const snapshotPages = pages.filter(p => ids.has(p.id) && p.state !== 'private');
+  return {
+    pages:snapshotPages,
+    words:snapshotPages.reduce((sum, page) => sum + page.words, 0),
+    assets:snapshotPages.reduce((sum, page) => sum + page.assets, 0)
+  };
+}
+
+function relevantReviews(){
+  const selected = new Set(selectedPages().map(p => p.id));
+  return state.reviews.filter(item => item.status !== 'approved' && (!item.pageId || selected.has(item.pageId)));
+}
+
+function pageReviewBlockers(pageId){
+  return state.reviews.filter(item => item.pageId === pageId && item.status !== 'approved');
 }
 
 /* ============================================================
@@ -1184,46 +1233,91 @@ function renderPublish(){
 function updatePublishStats(){
   const selected = selectedPages();
   const words = selected.reduce((sum, page) => sum + page.words, 0);
-  $('#selectedBadge').textContent = `${selected.length} / ${pages.length}`;
-  $('#pickerWords').textContent = `${formatNumber(words)} 字`;
-  $('#pickerAssets').textContent = '6.4 MB';
+  const assets = selected.reduce((sum, page) => sum + page.assets, 0);
+  const optional = pages.filter(p => p.state !== 'private').length;
+  const blocking = relevantReviews();
+  const pending = blocking.filter(item => item.status === 'pending').length;
+  const rejected = blocking.filter(item => item.status === 'rejected').length;
+  const linkWarn = selected.some(p => p.id === 'citation') ? 1 : 0;
+  const aiWarn = selected.filter(p => p.ai).length;
+  const warnings = linkWarn + aiWarn;
+  const blocked = blocking.length > 0 || selected.length === 0 || assets > 20000000;
+  $('#selectedBadge').textContent = `${selected.length} / ${optional}`;
   $('#selectedBadge').className = 'pill ' + (selected.length ? 'pill-blue' : 'pill-red');
+  $('#pickerWords').textContent = `${formatNumber(words)} 字`;
+  $('#pickerAssets').textContent = formatSize(assets);
   $('#publishBtn').disabled = selected.length === 0;
   $('#topPublishBtn').disabled = selected.length === 0;
-  const linkWarn = selected.some(p => p.id === 'citation') ? 1 : 0;
-  const aiWarn = selected.some(p => p.ai) ? 1 : 0;
-  const warnings = linkWarn + aiWarn;
-  $('#gateSub').textContent = warnings ? `${warnings} 个提醒 · 0 个阻断` : '全部通过 · 可以发布';
-  $('#gatePill').textContent = warnings ? '待确认' : '通过';
-  $('#gatePill').className = 'pill ' + (warnings ? 'pill-amber' : 'pill-green');
-  $('#gateStatus').style.background = warnings ? 'var(--amber-soft)' : 'var(--mint-soft)';
-  $('#gateStatus').style.borderColor = warnings ? 'color-mix(in srgb,var(--amber) 24%,var(--line))' : 'color-mix(in srgb,var(--mint) 24%,var(--line))';
-  $('#gateStatus .icon').style.background = warnings ? 'var(--amber)' : 'var(--mint)';
-  $('#gateStatus .icon').innerHTML = warnings ? icon('alert') : icon('check-circle');
-  $('#gateStatus strong').textContent = warnings ? '可以发布，但有提醒' : '发布检查已通过';
-  $('#gateStatus small').textContent = warnings ? '提醒不阻断，需要你显式确认' : '所有检查项通过';
+  $('#gateSub').textContent = blocked ? `${blocking.length} 个审阅阻断 · ${warnings} 个提醒` : (warnings ? `${warnings} 个提醒 · 0 个阻断` : '全部通过 · 可以发布');
+  $('#gatePill').textContent = blocked ? '已阻断' : (warnings ? '待确认' : '通过');
+  $('#gatePill').className = 'pill ' + (blocked ? 'pill-red' : warnings ? 'pill-amber' : 'pill-green');
+  const tone = blocked ? 'var(--danger-soft)' : warnings ? 'var(--amber-soft)' : 'var(--mint-soft)';
+  const accent = blocked ? 'var(--danger)' : warnings ? 'var(--amber)' : 'var(--mint)';
+  $('#gateStatus').style.background = tone;
+  $('#gateStatus').style.borderColor = `color-mix(in srgb,${accent} 24%,var(--line))`;
+  $('#gateStatus .icon').style.background = accent;
+  $('#gateStatus .icon').innerHTML = blocked ? icon('alert') : warnings ? icon('alert') : icon('check-circle');
+  $('#gateStatus strong').textContent = blocked ? '审阅门阻断发布' : warnings ? '可以发布，但有提醒' : '发布检查已通过';
+  $('#gateStatus small').textContent = blocked ? '处理当前选中页面的待审与退回项后再发布' : warnings ? '提醒不阻断，需要你显式确认' : '所有检查项通过';
   const linkEl = $('#gateLink');
   linkEl.className = 'gate-item ' + (linkWarn ? 'warn' : 'pass');
-  linkEl.querySelector('strong').textContent = '内链完整性';
-  linkEl.querySelector('small').textContent = linkWarn ? '1 个内链指向未发布页面' : '所有已选页面都有目标';
+  linkEl.querySelector('small').textContent = linkWarn ? `${linkWarn} 个内链指向未发布页面` : '所有已选页面都有目标';
   linkEl.querySelector('.state').textContent = linkWarn ? 'WARN' : 'PASS';
   const aiEl = $('#gateAi');
   aiEl.className = 'gate-item ' + (aiWarn ? 'warn' : 'pass');
-  aiEl.querySelector('small').textContent = aiWarn ? '1 篇页面含 AI 生成摘要，需确认' : '没有 AI 生成内容';
+  aiEl.querySelector('small').textContent = aiWarn ? `${aiWarn} 篇页面含 AI 生成摘要，需确认` : '没有 AI 生成内容';
   aiEl.querySelector('.state').textContent = aiWarn ? 'WARN' : 'PASS';
+  const reviewEl = $('#gateReview');
+  reviewEl.className = 'gate-item ' + (blocking.length ? 'block' : 'pass');
+  $('#gateReviewText').textContent = blocking.length ? `${pending} 项待审阅 · ${rejected} 项退回` : '当前发布范围已全部批准';
+  reviewEl.querySelector('.state').textContent = blocking.length ? 'BLOCK' : 'PASS';
+  const withSummary = selected.filter(p => p.summary && p.updated).length;
+  $('#gateSummaryText').textContent = `${withSummary} / ${selected.length} 页有摘要与更新时间`;
+  const assetsEl = $('#gateAssets');
+  const assetsBlocked = assets > 20000000;
+  assetsEl.className = 'gate-item ' + (assetsBlocked ? 'block' : 'pass');
+  $('#gateAssetsText').textContent = `${formatSize(assets)} / 20 MB 配额`;
+  assetsEl.querySelector('.state').textContent = assetsBlocked ? 'BLOCK' : 'PASS';
   $('#ackLabel').textContent = warnings ? `我已确认 ${warnings} 条发布提醒：链接与 AI 标记不阻断，但需要人工复核。` : '我已确认发布检查结果。';
   const pageLabel = selected.length ? `生成快照 · ${selected.length} 页` : '请至少选择 1 页';
   $('#publishBtn').innerHTML = `${icon('send')}${pageLabel}`;
   $('#publishAck').checked = false;
+  const snapshot = currentSnapshot();
+  const snapshotInfo = snapshotMetrics(snapshot);
+  const readiness = Math.round((selected.length / optional) * 70 + (blocking.length ? 0 : 30));
+  $('#dashSelected').textContent = `${selected.length} / ${optional}`;
+  $('#dashProgress').style.width = readiness + '%';
+  $('#dashProgress').setAttribute('aria-label', `发布准备度 ${readiness}%`);
+  $('#dashSpaceFoot').innerHTML = `<span>准备度 <b>${readiness}%</b> · ${blocking.length ? `${blocking.length} 条审阅阻断` : '审阅已通过'}</span><span>当前快照：<b>${snapshot.id}</b></span>`;
+  $('#dashWarnings').textContent = blocked ? `${blocking.length} 个阻断` : `${warnings} 个提醒`;
+  $('#heroLocalCount').textContent = pages.length;
+  $('#heroSelected').textContent = selected.length;
+  $('#heroReview').textContent = blocking.length;
+  $('#heroSnapshot').textContent = snapshot.id;
+  $('#heroCopy').textContent = `从 ${pages.length} 篇本地笔记中选出 ${selected.length} 篇，生成带检查、快照和回滚的只读站点。Git 只是出口，不是新的内容源。`;
+  $('#healthLink').textContent = linkWarn ? `${linkWarn} 个提醒` : '通过';
+  $('#healthAi').textContent = aiWarn ? `${aiWarn} 个待确认` : '通过';
+  const health = Math.max(0, 100 - blocking.length * 8 - warnings * 3);
+  $('#healthScore').innerHTML = `${health}<small>HEALTH</small>`;
+  $('#healthScorePill').textContent = `${health} / 100`;
+  $('#healthScorePill').className = 'pill ' + (blocked ? 'pill-red' : warnings ? 'pill-amber' : 'pill-green');
+  $('#healthHeadline').textContent = blocked ? '审阅门阻断' : warnings ? '可以发布' : '检查已通过';
+  $('#healthSummary').textContent = blocked ? `${blocking.length} 条审阅记录待处理；未批准页面不能进入新快照。` : warnings ? `${warnings} 条提醒待确认，不阻断发布。` : '链接、AI 标记与审阅门均已处理。';
+  $('#previewFoot').innerHTML = `<span>待发布选页 · ${selected.length} 页</span><span>·</span><span>公开只读</span><span class="next">${selected.length > 1 ? '下一篇 · 在左侧目录切换' : '单页预览'}</span>`;
+  $('#readerFoot').innerHTML = `<span>快照 ${snapshot.id} · ${snapshotInfo.pages.length} 页</span><span>·</span><span>公开只读</span><span class="next">当前页面 · ${escapeHtml(currentPage()?.title || '未选择')}</span>`;
+  $('#graphStats').textContent = `${pages.length} 节点 · ${pages.length * 3} 边`;
+  renderSnapshots();
 }
 
 function updatePreview(){
-  const page = selectedPages()[0] || pages[0];
-  state.activePage = page.id;
-  $('#previewTitle').textContent = page.title;
-  $('#previewSummary').textContent = page.summary;
-  $('#previewBody').innerHTML = docs[page.body] ? docs[page.body].html : `<p>${page.summary}</p>`;
-  $('#previewReadTime').textContent = `${page.read} 分钟阅读`;
+  const selected = selectedPages();
+  const page = selected.find(p => p.id === state.activePage) || selected[0] || null;
+  state.activePage = page?.id || null;
+  $('#previewTitle').textContent = page?.title || '尚未选择发布页面';
+  $('#previewSummary').textContent = page?.summary || '从左侧勾选至少一个非私有页面，这里会显示公开预览。';
+  $('#previewBody').innerHTML = page ? (docs[page.body]?.html || `<p>${escapeHtml(page.summary)}</p>`) : '<div class="empty-state"><strong>公开预览为空</strong><span>未勾选页面不会进入快照、搜索索引或 sitemap。</span></div>';
+  $('#previewUpdated').textContent = page ? `更新于${page.updated}` : '—';
+  $('#previewReadTime').textContent = page ? `${page.read} 分钟阅读` : '0 分钟阅读';
 }
 
 function togglePage(id){
@@ -1233,41 +1327,75 @@ function togglePage(id){
   renderPublish();
 }
 
+function renderSnapshots(){
+  const table = $('#snapshotTableBody');
+  if(table) table.innerHTML = snapshots.map(snapshot => {
+    const metrics = snapshotMetrics(snapshot);
+    return `<tr data-snapshot="${snapshot.id}"><td><strong>${snapshot.id}</strong> ${snapshot.current ? '<span class="pill pill-green">当前</span>' : '<span class="pill pill-muted">归档</span>'}</td><td>${metrics.pages.length} 页 · ${formatNumber(metrics.words)} 字</td><td>公开只读</td><td class="mono">${formatTime(snapshot.createdAt)}</td><td><div class="snapshot-actions"><button type="button" data-snapshot-preview="${snapshot.id}">预览</button>${snapshot.current ? '' : `<button type="button" data-rollback="${snapshot.id}">回滚</button>`}</div></td></tr>`;
+  }).join('');
+  const mini = $('#snapshotMiniList');
+  if(mini) mini.innerHTML = snapshots.slice(0,2).map(snapshot => {
+    const metrics = snapshotMetrics(snapshot);
+    return `<div class="snap-row">${icon('clock')}<strong>${snapshot.id}</strong><span class="meta">${formatTime(snapshot.createdAt)} · ${metrics.pages.length} 页</span><span class="pill ${snapshot.current ? 'pill-green' : 'pill-muted'}">${snapshot.current ? '当前' : '归档'}</span></div>`;
+  }).join('');
+}
+
+function rollbackSnapshot(id){
+  const snapshot = snapshots.find(item => item.id === id);
+  if(!snapshot || snapshot.current) return;
+  snapshots.forEach(item => item.current = item.id === id);
+  state.lastSnapshot = id;
+  state.selected = new Set(snapshot.pageIds);
+  state.activePage = snapshot.pageIds[0] || null;
+  const previewOpen = $('#publicPreview').classList.contains('open');
+  state.publicIds = previewOpen ? new Set(snapshot.pageIds) : null;
+  renderPublish();
+  renderReviews();
+  if(previewOpen) openPublic(id);
+  showToast(`已回滚到 ${id}：本地 current 指针已切换；远端 Git / Pages 未自动恢复`, 'warn');
+}
+
 /* ============================================================
    审阅
    ============================================================ */
 function renderReviews(){
   const list = state.reviews.filter(item => state.reviewFilter === 'all' || item.kind === state.reviewFilter);
+  const unresolved = state.reviews.filter(item => item.status !== 'approved');
   $('#reviewList').innerHTML = list.length ? list.map(item => `
     <article class="review-card" data-review-card="${item.id}">
       <div class="left">${icon(item.kind === 'ai' ? 'spark' : item.kind === 'link' ? 'link' : 'lock')}</div>
       <div class="body">
-        <div class="line1"><h3>${item.title}</h3><span class="pill pill-${item.color}">${item.pill}</span><span class="pill pill-muted">${item.tag}</span></div>
+        <div class="line1"><h3>${item.title}</h3><span class="pill pill-${item.status === 'approved' ? 'green' : item.status === 'rejected' ? 'red' : item.color}">${item.status === 'approved' ? '已批准' : item.status === 'rejected' ? '已退回' : item.pill}</span><span class="pill pill-muted">${item.tag}</span></div>
         <p>${item.desc}</p>
-        <div class="meta"><span>${item.page}</span><span class="dot"></span><span>${item.owner}</span><span class="dot"></span><span>${item.time}</span></div>
+        <div class="meta"><span>${item.page}</span><span class="dot"></span><span>${item.status === 'pending' ? item.owner : `${item.reviewer} · ${reviewTime(item.decidedAt)}`}</span>${item.status === 'pending' ? `<span class="dot"></span><span>${item.time}</span>` : ''}</div>
       </div>
-      <div class="actions"><button class="btn btn-ghost" type="button" data-review="reject" data-id="${item.id}">退回</button><button class="btn btn-primary" type="button" data-review="approve" data-id="${item.id}">批准</button></div>
-    </article>`).join('') : `<div class="review-empty">${icon('check-circle','ico')}<strong>队列已清空</strong><span>所有发布前提醒都已处理。可以生成下一个快照。</span><button class="btn btn-soft" type="button" data-view="publish">回到发布空间</button></div>`;
-  $('#reviewTotal').textContent = `${state.reviews.length} 项待处理`;
-  $('#navReviewCount').textContent = state.reviews.length;
-  $('#navReviewCount').style.display = state.reviews.length ? '' : 'none';
-  $('#dashReviewCount').textContent = `${state.reviews.length} 项`;
+      <div class="actions">${item.status === 'pending' ? `<button class="btn btn-ghost" type="button" data-review="reject" data-id="${item.id}">退回</button>` : ''}<button class="btn ${item.status === 'approved' ? 'btn-ghost' : 'btn-primary'}" type="button" data-review="approve" data-id="${item.id}" ${item.status === 'approved' ? 'disabled' : ''}>${item.status === 'approved' ? '已批准' : '批准'}</button></div>
+    </article>`).join('') : `<div class="review-empty">${icon('check-circle','ico')}<strong>没有此类审阅记录</strong><span>切换筛选条件查看其他记录。</span></div>`;
+  $('#reviewTotal').textContent = `${unresolved.length} 项待处理`;
+  $('#navReviewCount').textContent = unresolved.length;
+  $('#navReviewCount').style.display = unresolved.length ? '' : 'none';
+  $('#dashReviewCount').textContent = `${unresolved.length} 项`;
   renderDashboardReviews();
 }
 
 function renderDashboardReviews(){
   const target = $('#dashboardReviews');
   if(!target) return;
-  target.innerHTML = state.reviews.slice(0,3).map(item => `
-    <div class="review-mini-item"><div class="icon">${icon(item.kind === 'ai' ? 'spark' : item.kind === 'link' ? 'link' : 'lock')}</div><div><strong>${item.title}</strong><small>${item.page} · ${item.time}</small></div><span class="pill pill-${item.color}">${item.pill}</span></div>`).join('');
+  const unresolved = state.reviews.filter(item => item.status !== 'approved');
+  target.innerHTML = unresolved.length ? unresolved.slice(0,3).map(item => `
+    <div class="review-mini-item"><div class="icon">${icon(item.kind === 'ai' ? 'spark' : item.kind === 'link' ? 'link' : 'lock')}</div><div><strong>${item.title}</strong><small>${item.page} · ${item.status === 'rejected' ? '已退回' : item.time}</small></div><span class="pill pill-${item.status === 'rejected' ? 'red' : item.color}">${item.status === 'rejected' ? 'BLOCK' : item.pill}</span></div>`).join('') : '<div class="review-empty"><strong>审阅队列已清空</strong><span>当前发布范围已获批准。</span></div>';
 }
 
 function handleReview(id, action){
   const item = state.reviews.find(r => r.id === id);
-  if(!item) return;
-  state.reviews = state.reviews.filter(r => r.id !== id);
+  if(!item || item.status === 'approved') return;
+  item.status = action === 'approve' ? 'approved' : 'rejected';
+  item.decision = action;
+  item.reviewer = '王南（space owner）';
+  item.decidedAt = new Date().toISOString();
   renderReviews();
-  showToast(action === 'approve' ? `已批准：${item.title}` : `已退回：${item.title}`, action === 'approve' ? 'ok' : 'warn');
+  renderPublish();
+  showToast(action === 'approve' ? `已批准：${item.title}` : `已退回：${item.title}；strict 审阅门保持阻断`, action === 'approve' ? 'ok' : 'warn');
 }
 
 /* ============================================================
@@ -1285,45 +1413,68 @@ function openReader(id){
   $('#readerPath').textContent = page.path;
   $('#readerTitle').textContent = page.title;
   $('#readerSummary').textContent = page.summary;
-  $('#readerArticle').innerHTML = docs[page.body] ? docs[page.body].html : `<p>${page.summary}</p>`;
+  $('#readerUpdated').textContent = `更新于${page.updated}`;
+  $('#readerArticle').innerHTML = docs[page.body] ? docs[page.body].html : `<p>${escapeHtml(page.summary)}</p>`;
   $('#readerAiBadge').innerHTML = page.ai ? '<span class="ai">AI 标记</span>' : '';
   renderToc($('#readerToc'), page);
   openModal('readerModal');
 }
 
-function openPublic(){
-  const selected = selectedPages();
-  const page = selected[0] || pages[0];
-  state.activePage = page.id;
-  $('#publicTitle').textContent = page.title;
-  $('#publicSummary').textContent = page.summary;
-  $('#publicArticle').innerHTML = docs[page.body] ? docs[page.body].html : `<p>${page.summary}</p>`;
+function publicPages(){
+  const ids = state.publicIds || state.selected;
+  return pages.filter(p => ids.has(p.id) && p.state !== 'private');
+}
+
+function openPublic(snapshotId){
+  const snapshot = snapshots.find(item => item.id === snapshotId);
+  if(!$('#publicPreview').classList.contains('open')) state.publicOpener = document.activeElement;
+  state.publicIds = new Set(snapshot ? snapshot.pageIds : state.selected);
+  state.publicSnapshotId = snapshot?.id || null;
+  const visible = publicPages();
+  const page = visible.find(p => p.id === state.publicActivePage) || visible[0] || null;
+  state.publicActivePage = page?.id || null;
+  $('#publicTitle').textContent = page?.title || '这个公开空间还没有页面';
+  $('#publicSummary').textContent = page?.summary || '发布至少一个非私有页面后，读者才能看到正文与搜索索引。';
+  $('#publicArticle').innerHTML = page ? (docs[page.body]?.html || `<p>${escapeHtml(page.summary)}</p>`) : '<div class="empty-state"><strong>公开正文为空</strong><span>空 allowlist 不会回退到任何本地页面。</span></div>';
+  $('#publicMeta').innerHTML = page ? `<span class="avatar">WN</span><span>王南</span><span>·</span><span>更新于${page.updated}</span><span>·</span><span>${snapshot ? `快照 ${snapshot.id}` : '选页预览'}</span>` : '<span>空 allowlist</span>';
+  $('#publicSpaceCount').textContent = `research-notes · ${visible.length} 篇公开页`;
+  $('#publicFoot').innerHTML = `<span>${snapshot ? `快照 ${snapshot.id}` : '选页预览'} · ${visible.length} 页 · 公开只读</span><span class="next">${visible.length > 1 ? '下一篇 · 在左侧目录切换' : '当前空间'}</span>`;
   const groups = {};
-  selected.forEach(p => {
+  visible.forEach(p => {
     if(!groups[p.section]) groups[p.section] = [];
     groups[p.section].push(p);
   });
   $('#publicTree').innerHTML = Object.entries(groups).map(([section, items]) => `
-    <div class="pub-tree-group"><div class="small">${section}</div>${items.map(p => `<button class="pub-tree-page ${p.id === page.id ? 'active' : ''}" type="button" data-public-page="${p.id}">${icon('file')}<span>${p.title}</span></button>`).join('')}</div>`).join('');
-  renderToc($('#publicToc'), page);
+    <div class="pub-tree-group"><div class="small">${section}</div>${items.map(p => `<button class="pub-tree-page ${p.id === page?.id ? 'active' : ''}" type="button" data-public-page="${p.id}">${icon('file')}<span>${p.title}</span></button>`).join('')}</div>`).join('') || '<div class="empty-state"><strong>目录为空</strong><span>没有已发布的公开页面。</span></div>';
+  renderToc($('#publicToc'), page || {body:'', toc:[]});
   $('#publicPreview').classList.add('open');
   $('#publicPreview').setAttribute('aria-hidden','false');
+  $('.app-shell').inert = true;
   document.body.style.overflow = 'hidden';
-  showToast('已进入公开站点预览：这是读者看到的只读版本', 'ok');
+  showToast(snapshot ? `正在预览不可变快照 ${snapshot.id}` : '已进入公开站点预览：这是读者看到的只读版本', 'ok');
 }
 
 function closePublic(){
   $('#publicPreview').classList.remove('open');
   $('#publicPreview').setAttribute('aria-hidden','true');
-  document.body.style.overflow = '';
+  state.publicIds = null;
+  state.publicSnapshotId = null;
+  $('.app-shell').inert = Boolean(document.querySelector('.modal.open'));
+  if(!document.querySelector('.modal.open')){
+    document.body.style.overflow = '';
+    if(state.publicOpener?.isConnected) state.publicOpener.focus();
+    state.publicOpener = null;
+  }
 }
 
 function openPublicPage(id){
-  const page = pages.find(p => p.id === id);
-  if(!page || !state.selected.has(id)) return;
+  const page = publicPages().find(p => p.id === id);
+  if(!page) return;
+  state.publicActivePage = id;
   $('#publicTitle').textContent = page.title;
   $('#publicSummary').textContent = page.summary;
-  $('#publicArticle').innerHTML = docs[page.body] ? docs[page.body].html : `<p>${page.summary}</p>`;
+  $('#publicArticle').innerHTML = docs[page.body]?.html || `<p>${escapeHtml(page.summary)}</p>`;
+  $('#publicMeta').innerHTML = `<span class="avatar">WN</span><span>王南</span><span>·</span><span>更新于${page.updated}</span><span>·</span><span>${state.publicSnapshotId ? `快照 ${state.publicSnapshotId}` : '选页预览'}</span>`;
   renderToc($('#publicToc'), page);
   $$('#publicTree .pub-tree-page').forEach(el => el.classList.toggle('active', el.dataset.publicPage === id));
   $('#publicPreview .pub-main').scrollIntoView({behavior:'smooth', block:'start'});
@@ -1333,59 +1484,100 @@ function openPublicPage(id){
    搜索
    ============================================================ */
 function openSearch(){
-  openModal('searchModal');
-  setTimeout(() => $('#searchInput').focus(), 60);
+  state.searchScope = $('#publicPreview').classList.contains('open') ? 'public' : 'workbench';
+  $('#searchInput').placeholder = state.searchScope === 'public' ? '仅搜索当前公开空间…' : '搜索标题、正文、标签…';
+  openModal('searchModal', '#searchInput');
   renderSearch('');
 }
 
 function renderSearch(query){
   const q = query.trim().toLowerCase();
-  const results = pages.filter(p => p.state !== 'private').filter(p => !q || (p.title + p.summary + p.path + p.tags.join(' ')).toLowerCase().includes(q));
-  $('#searchResults').innerHTML = results.length ? results.map(p => `<button class="search-result" type="button" data-open="${p.id}"><div class="icon">${icon('file')}</div><div><strong>${p.title}</strong><small>${p.path} · ${p.section}</small></div><span class="pill ${p.ai ? 'pill-violet' : 'pill-green'}">${p.ai ? 'AI' : '可发布'}</span></button>`).join('') : `<div class="search-empty">没有找到匹配页面。<br>试试「发布」「引用」或「主题」。</div>`;
+  const pool = state.searchScope === 'public' ? publicPages() : pages.filter(p => p.state !== 'private');
+  const results = pool.filter(p => !q || (p.title + p.summary + p.path + p.tags.join(' ') + (docs[p.body]?.html || '')).toLowerCase().includes(q));
+  state.searchActive = Math.min(state.searchActive, Math.max(0, results.length - 1));
+  $('#searchResults').innerHTML = results.length ? results.map((p, index) => `<button id="search-option-${index}" class="search-result ${index === state.searchActive ? 'active' : ''}" type="button" role="option" aria-selected="${index === state.searchActive}" data-open="${p.id}"><div class="icon">${icon('file')}</div><div><strong>${p.title}</strong><small>${p.path} · ${p.section}</small></div><span class="pill ${p.ai ? 'pill-violet' : 'pill-green'}">${p.ai ? 'AI' : '可发布'}</span></button>`).join('') : `<div class="search-empty">没有找到匹配页面。<br>${state.searchScope === 'public' ? '公开搜索只检索当前 allowlist。' : '试试「发布」「引用」或「主题」。'}</div>`;
+  $('#searchInput').setAttribute('aria-activedescendant', results.length ? `search-option-${state.searchActive}` : '');
+}
+
+function moveSearch(delta){
+  const count = $$('#searchResults .search-result').length;
+  if(!count) return;
+  state.searchActive = (state.searchActive + delta + count) % count;
+  const query = $('#searchInput').value;
+  renderSearch(query);
+  $(`#search-option-${state.searchActive}`)?.scrollIntoView({block:'nearest'});
 }
 
 /* ============================================================
    发布流程 / Git
    ============================================================ */
-function openModal(id){
+function openModal(id, focusSelector){
   const modal = document.getElementById(id);
   if(!modal) return;
+  state.modalOpener = document.activeElement;
   modal.classList.add('open');
+  $('.app-shell').inert = true;
+  if($('#publicPreview').classList.contains('open')) $('#publicPreview').inert = true;
   document.body.style.overflow = 'hidden';
-  const first = modal.querySelector('button');
-  if(first) setTimeout(() => first.focus(), 80);
+  const first = focusSelector ? modal.querySelector(focusSelector) : modal.querySelector('button:not([disabled]), input:not([disabled])');
+  if(first) setTimeout(() => first.focus(), 40);
 }
 function closeModal(id){
   const modal = document.getElementById(id);
-  if(!modal) return;
+  if(!modal || !modal.classList.contains('open')) return;
   modal.classList.remove('open');
-  if(!document.querySelector('.modal.open') && !$('#publicPreview').classList.contains('open')) document.body.style.overflow = '';
+  const anotherModal = document.querySelector('.modal.open');
+  if(!anotherModal){
+    $('#publicPreview').inert = false;
+    $('.app-shell').inert = $('#publicPreview').classList.contains('open');
+    document.body.style.overflow = $('#publicPreview').classList.contains('open') ? 'hidden' : '';
+    if(state.modalOpener?.isConnected) state.modalOpener.focus();
+    state.modalOpener = null;
+  }
 }
 
 async function runPublish(){
+  if(state.publishBusy){ showToast('发布构建正在进行', 'warn'); return; }
   const selected = selectedPages();
   if(!selected.length){ showToast('请至少选择 1 个页面', 'warn'); return; }
-  if(!$('#publishAck').checked && (selected.some(p => p.ai) || selected.some(p => p.id === 'citation'))){
+  const blockers = relevantReviews();
+  if(blockers.length){
+    showToast(`strict 审阅门阻断：${blockers.length} 项待审或退回`, 'warn');
+    setView('review');
+    return;
+  }
+  const assets = selected.reduce((sum, page) => sum + page.assets, 0);
+  if(assets > 20000000){ showToast('资源体积超过 20 MB 配额', 'warn'); return; }
+  const warnings = selected.filter(p => p.ai || p.id === 'citation').length;
+  if(warnings && !$('#publishAck').checked){
     showToast('请先确认发布提醒，再生成快照', 'warn');
     $('#publishAck').focus();
     return;
   }
+  const frozenPageIds = selected.map(p => p.id);
+  const maxVersion = Math.max(...snapshots.map(s => Number(s.id.replace(/\D/g,'')) || 0));
+  const snapshotId = `v${maxVersion + 1}`;
+  const token = ++state.publishToken;
+  state.publishBusy = true;
+  state.publishCancelled = false;
   const steps = [$('#stepCheck'), $('#stepRender'), $('#stepIndex'), $('#stepSnapshot')];
   steps.forEach(step => step.className = 'publish-step');
   $('#publishProgress').style.width = '0%';
   $('#publishPercent').textContent = '0%';
   $('#publishStage').textContent = '准备中';
+  $('#publishModalTitle').textContent = '正在生成发布快照';
   $('#publishDone').disabled = true;
-  $('#publishCancel').disabled = true;
+  $('#publishCancel').disabled = false;
   openModal('publishModal');
   const stages = [
-    ['发布检查', '检查链接、密钥、可见性与 AI 标记'],
-    ['渲染页面', '复用工作台渲染器，清洗 HTML'],
-    ['生成搜索索引', '只把公开页面写入索引'],
+    ['发布检查', '检查链接、密钥、可见性、审阅门与 AI 标记'],
+    ['渲染页面', `渲染冻结的 ${frozenPageIds.length} 个页面，清洗 HTML`],
+    ['生成搜索索引', '只把公开 allowlist 写入索引'],
     ['写入快照', 'manifest + current 指针']
   ];
   let percent = 0;
   for(let i = 0; i < stages.length; i++){
+    if(token !== state.publishToken || state.publishCancelled) return;
     steps[i].classList.add('running');
     $('#publishStage').textContent = stages[i][1];
     for(let tick = 0; tick < 5; tick++){
@@ -1393,50 +1585,73 @@ async function runPublish(){
       $('#publishProgress').style.width = percent + '%';
       $('#publishPercent').textContent = percent + '%';
       await delay(130);
+      if(token !== state.publishToken || state.publishCancelled) return;
     }
     steps[i].classList.remove('running');
     steps[i].classList.add('done');
   }
-  $('#publishStage').textContent = '快照 v3 已生成';
+  snapshots.forEach(snapshot => snapshot.current = false);
+  snapshots.unshift({id:snapshotId, pageIds:Object.freeze([...frozenPageIds]), createdAt:new Date().toISOString(), visibility:'public', current:true});
+  state.published = true;
+  state.lastSnapshot = snapshotId;
+  state.gitDone = false;
+  state.publishBusy = false;
+  $('#publishStage').textContent = `快照 ${snapshotId} 已生成`;
   $('#publishPercent').textContent = '100%';
   $('#publishProgress').style.width = '100%';
   $('#publishDone').disabled = false;
-  $('#publishCancel').disabled = false;
-  state.published = true;
-  state.lastSnapshot = 'v3';
-  const snap = document.createElement('div');
-  snap.className = 'snap-row';
-  snap.innerHTML = `${icon('clock')}<strong>v3</strong><span class="meta">刚刚</span><span class="pill pill-green">新</span>`;
-  const list = document.querySelector('.snapshot-mini');
-  list.insertBefore(snap, list.querySelector('.snap-row'));
-  if($('#heroSnapshot')) $('#heroSnapshot').textContent = 'v3';
-  const spaceBar = document.querySelector('.space-progress span');
-  if(spaceBar) spaceBar.style.width = '100%';
-  const spaceFoot = document.querySelector('.space-foot');
-  if(spaceFoot) spaceFoot.innerHTML = '<span>准备度 <b>100%</b> · 快照 v3 已发布</span><span>下次快照：<b>手动发布</b></span>';
-  const snapshotBody = $('#snapshotTableBody');
-  if(snapshotBody && !snapshotBody.querySelector('[data-snapshot="v3"]')){
-    const oldPill = snapshotBody.querySelector('tr .pill');
-    if(oldPill){ oldPill.className = 'pill pill-muted'; oldPill.textContent = '归档'; }
-    snapshotBody.insertAdjacentHTML('afterbegin', `<tr data-snapshot="v3"><td><strong>v3</strong> <span class="pill pill-green">当前</span></td><td>6 页 · 9,130 字</td><td>公开只读</td><td class="mono">刚刚</td><td><div class="snapshot-actions"><button type="button" data-action="public">预览</button><button type="button" data-action="rollback">回滚</button></div></td></tr>`);
-  }
-  if(!$('#publicTree')) return;
-  showToast('快照 v3 已生成：6 个页面，已写入发布目录', 'ok');
+  renderPublish();
+  showToast(`快照 ${snapshotId} 已生成：${frozenPageIds.length} 个页面，已写入发布目录`, 'ok');
+}
+
+function cancelPublish(){
+  if(!state.publishBusy) return;
+  state.publishCancelled = true;
+  state.publishToken++;
+  state.publishBusy = false;
+  $('#publishModalTitle').textContent = '发布已取消';
+  $('#publishStage').textContent = '构建已终止，未写入快照';
+  $('#publishDone').disabled = true;
+  $('#publishCancel').disabled = true;
+  closeModal('publishModal');
+  showToast('发布已取消：异步构建已终止，current 指针未改变', 'warn');
+}
+
+function openGitExport(){
+  const snapshot = currentSnapshot();
+  const metrics = snapshotMetrics(snapshot);
+  $('#gitBranch').value = 'publish/research-notes';
+  $('#gitMessage').value = `publish(research-notes): snapshot ${snapshot.id} (${metrics.pages.length} pages)`;
+  $('#gitLog').textContent = '等待导出…';
+  openModal('gitModal');
 }
 
 function runGitExport(){
-  if(!state.published && !state.gitDone){
-    // 允许直接导出当前 v2，便于 Demo 验证“下游导出”
-  }
+  const snapshot = currentSnapshot();
+  const metrics = snapshotMetrics(snapshot);
+  const branch = $('#gitBranch').value.trim();
+  const message = $('#gitMessage').value.trim();
+  if(!branch || !message){ showToast('分支与提交信息不能为空', 'warn'); return; }
   const log = $('#gitLog');
   const btn = $('#confirmGit');
+  if(btn.disabled) return;
   btn.disabled = true;
-  log.innerHTML = '<div>→ 校验快照 manifest ... <span class="ok">OK</span></div><div>→ 创建临时 index / tree ...</div>';
+  log.replaceChildren();
+  const addLine = (text, ok = false) => {
+    const line = document.createElement('div');
+    line.textContent = text;
+    if(ok) line.className = 'ok';
+    log.appendChild(line);
+  };
+  addLine(`→ 校验快照 ${snapshot.id} manifest（${metrics.pages.length} 页 / ${formatNumber(metrics.words)} 字）... OK`, true);
+  addLine('→ 创建临时 index / tree ...');
   setTimeout(() => {
-    log.innerHTML += '<div>→ 写入 6 个页面 + 搜索索引 ... <span class="ok">OK</span></div><div>→ 提交 publish(research-notes): snapshot v2 (6 pages) ... <span class="ok">OK</span></div><div class="ok">✓ 分支 publish/research-notes 已更新（未 force push）</div>';
+    addLine(`→ 写入 ${metrics.pages.length} 个页面 + 搜索索引 ... OK`, true);
+    addLine(`→ 提交 ${message} ... OK`, true);
+    addLine(`✓ 分支 ${branch} 已更新（未 force push）`, true);
     btn.disabled = false;
     state.gitDone = true;
-    showToast('已导出到 Git：publish/research-notes · 临时 index 未污染工作区', 'ok');
+    showToast(`已导出到 Git：${branch} · 临时 index 未污染工作区`, 'ok');
   }, 900);
 }
 
@@ -1452,31 +1667,79 @@ function toggleTheme(){
   showToast(state.theme === 'dark' ? '已切换到深色阅读主题' : '已切换到浅色阅读主题', 'ok');
 }
 
+function htmlToMarkdown(html){
+  const documentNode = new DOMParser().parseFromString(html, 'text/html');
+  const walk = node => {
+    if(node.nodeType === Node.TEXT_NODE) return node.textContent.replace(/\s+/g,' ');
+    if(node.nodeType !== Node.ELEMENT_NODE) return '';
+    const content = Array.from(node.childNodes).map(walk).join('').trim();
+    const tag = node.tagName.toLowerCase();
+    if(/^h[1-6]$/.test(tag)) return `\n\n${'#'.repeat(Number(tag[1]))} ${content}\n\n`;
+    if(tag === 'p') return `\n\n${content}\n\n`;
+    if(tag === 'blockquote') return `\n\n> ${content}\n\n`;
+    if(tag === 'strong' || tag === 'b') return `**${content}**`;
+    if(tag === 'em' || tag === 'i') return `*${content}*`;
+    if(tag === 'code') return `\`${content}\``;
+    if(tag === 'a') return `[${content}](${node.getAttribute('href') || ''})`;
+    if(tag === 'br') return '\n';
+    if(tag === 'li') return `\n- ${content}`;
+    if(tag === 'tr') return `\n| ${Array.from(node.children).map(walk).join(' | ')} |`;
+    return `\n${content}\n`;
+  };
+  return Array.from(documentNode.body.childNodes).map(walk).join('').replace(/\n{3,}/g,'\n\n').trim();
+}
+
+async function copyText(text){
+  if(navigator.clipboard?.writeText){
+    try{ await navigator.clipboard.writeText(text); return true; }catch(error){ /* file:// 使用兼容回退 */ }
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  let copied = false;
+  try{ copied = document.execCommand('copy'); }catch(error){ copied = false; }
+  textarea.remove();
+  return copied;
+}
+
 function handleAction(action, el){
   switch(action){
     case 'search': openSearch(); break;
     case 'public': openPublic(); break;
     case 'close-public': closePublic(); break;
-    case 'git': openModal('gitModal'); break;
+    case 'git': openGitExport(); break;
     case 'publish-flow': runPublish(); break;
-    case 'rollback': showToast('回滚入口已预留：将 current 指针切到上一个快照', 'warn'); break;
+    case 'rollback': {
+      const target = el.dataset.rollback || snapshots.find(s => !s.current)?.id;
+      if(target) rollbackSnapshot(target); else showToast('没有可回滚的历史快照', 'warn');
+      break;
+    }
     case 'space-settings': showToast('空间设置：名称、slug、主题与可见性', 'ok'); break;
     case 'graph': setView('dashboard'); showToast('图谱入口：Demo 中展示公开子图', 'ok'); break;
     case 'settings': showToast('设置入口：Demo 未展开', 'ok'); break;
     case 'copy': {
-      const page = pages.find(p => p.id === (el.dataset.page || state.activePage)) || currentPage();
-      const text = `# ${page.title}\n\n${page.summary}\n\n来源：KarpathyWiki / ${page.path}`;
-      if(navigator.clipboard && navigator.clipboard.writeText){
-        navigator.clipboard.writeText(text).then(() => showToast('Markdown 已复制到剪贴板', 'ok')).catch(() => showToast('复制失败，请手动选择文本', 'warn'));
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = text; document.body.appendChild(ta); ta.select();
-        try{document.execCommand('copy'); showToast('Markdown 已复制到剪贴板', 'ok');}catch(e){showToast('复制失败，请手动选择文本','warn');}
-        ta.remove();
-      }
+      const id = $('#publicPreview').classList.contains('open') ? state.publicActivePage : state.activePage;
+      const page = pages.find(p => p.id === id) || currentPage();
+      if(!page){ showToast('当前没有可复制的页面', 'warn'); break; }
+      const body = docs[page.body]?.html || `<p>${escapeHtml(page.summary)}</p>`;
+      const text = `# ${page.title}\n\n${page.summary}\n\n${htmlToMarkdown(body)}\n\n来源：KarpathyWiki / ${page.path}`;
+      copyText(text).then(copied => showToast(copied ? 'Markdown 正文已复制到剪贴板' : '复制失败，请手动选择文本', copied ? 'ok' : 'warn'));
       break;
     }
-    case 'share': showToast('分享链接已复制：/p/research-notes/?token=••••（Demo 占位）', 'ok'); break;
+    case 'share': {
+      const id = $('#publicPreview').classList.contains('open') ? state.publicActivePage : state.activePage;
+      if(!id || !publicPages().some(p => p.id === id)){ showToast('当前没有可分享的公开页面', 'warn'); break; }
+      const url = new URL(location.href);
+      url.hash = `public/${encodeURIComponent(id)}`;
+      copyText(url.href).then(copied => {
+        if(!copied){ showToast('复制失败，请手动复制浏览器地址', 'warn'); return; }
+        showToast(location.protocol === 'file:' ? '已复制本地预览地址（file://，不是公网分享链接）' : '公开页面链接已复制', 'ok');
+      });
+      break;
+    }
     case 'theme': toggleTheme(); break;
     default: break;
   }
@@ -1484,12 +1747,20 @@ function handleAction(action, el){
 
 /* 事件委托 */
 document.addEventListener('click', (event) => {
-  const target = event.target.closest('button, [data-view], [data-open], [data-select], [data-public-page], [data-toc], [data-review], [data-close]');
+  const target = event.target.closest('button, [data-view], [data-open], [data-select], [data-public-page], [data-toc], [data-review], [data-close], [data-snapshot-preview], [data-rollback]');
   if(!target) return;
   if(target.dataset.view){ setView(target.dataset.view); return; }
-  if(target.dataset.open){ const id = target.dataset.open; closeModal('searchModal'); openReader(id); return; }
+  if(target.dataset.open){
+    const id = target.dataset.open;
+    const fromPublic = state.searchScope === 'public' && $('#searchModal').classList.contains('open');
+    closeModal('searchModal');
+    if(fromPublic) openPublicPage(id); else openReader(id);
+    return;
+  }
   if(target.dataset.select){ togglePage(target.dataset.select); return; }
   if(target.dataset.publicPage){ openPublicPage(target.dataset.publicPage); return; }
+  if(target.dataset.snapshotPreview){ openPublic(target.dataset.snapshotPreview); return; }
+  if(target.dataset.rollback){ rollbackSnapshot(target.dataset.rollback); return; }
   if(target.dataset.toc){
     const id = target.dataset.toc;
     const container = target.closest('.reader-main') ? $('#readerArticle') : $('#publicArticle');
@@ -1507,14 +1778,17 @@ document.addEventListener('click', (event) => {
 
 /* 点击遮罩关闭 */
 $$('.modal').forEach(modal => {
-  modal.addEventListener('click', event => { if(event.target === modal) closeModal(modal.id); });
+  modal.addEventListener('click', event => {
+    if(event.target !== modal) return;
+    if(modal.id === 'publishModal' && state.publishBusy) cancelPublish(); else closeModal(modal.id);
+  });
 });
 
 /* 页面筛选 / 搜索 */
 document.addEventListener('input', event => {
   if(event.target.id === 'librarySearch'){ state.libraryQuery = event.target.value; renderLibrary(); }
   if(event.target.id === 'treeSearch'){ state.treeQuery = event.target.value; renderLibraryTree(); }
-  if(event.target.id === 'searchInput'){ renderSearch(event.target.value); }
+  if(event.target.id === 'searchInput'){ state.searchActive = 0; renderSearch(event.target.value); }
 });
 
 /* 审阅筛选 */
@@ -1529,13 +1803,38 @@ document.addEventListener('click', event => {
   if(event.target.closest('#mobileMenu')){ $('#appSidebar').classList.add('open'); $('#sidebarBackdrop').classList.add('open'); }
   if(event.target === $('#sidebarBackdrop')) closeSidebar();
   if(event.target.closest('#confirmGit')) runGitExport();
-  if(event.target.closest('#publishDone')){ closeModal('publishModal'); showToast('快照 v3 已就绪，可以预览或导出', 'ok'); }
+  if(event.target.closest('#publishCancel')) cancelPublish();
+  if(event.target.closest('#publishDone')){ closeModal('publishModal'); showToast(`快照 ${state.lastSnapshot} 已就绪，可以预览或导出`, 'ok'); }
 });
 
 /* 全局快捷键 */
 document.addEventListener('keydown', event => {
-  if((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'){ event.preventDefault(); openSearch(); }
+  const openDialog = $('.modal.open');
+  if((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k'){
+    event.preventDefault();
+    if(!openDialog || openDialog.id === 'searchModal') openSearch();
+    return;
+  }
+  if(openDialog?.id === 'searchModal'){
+    if(event.key === 'ArrowDown'){ event.preventDefault(); moveSearch(1); return; }
+    if(event.key === 'ArrowUp'){ event.preventDefault(); moveSearch(-1); return; }
+    if(event.key === 'Enter'){
+      const active = $(`#search-option-${state.searchActive}`);
+      if(active){ event.preventDefault(); active.click(); }
+      return;
+    }
+  }
+  if(event.key === 'Tab' && openDialog){
+    const focusable = $$('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])', openDialog).filter(el => el.getClientRects().length);
+    if(!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if(event.shiftKey && (document.activeElement === first || !openDialog.contains(document.activeElement))){ event.preventDefault(); last.focus(); }
+    else if(!event.shiftKey && (document.activeElement === last || !openDialog.contains(document.activeElement))){ event.preventDefault(); first.focus(); }
+    return;
+  }
   if(event.key === 'Escape'){
+    if(openDialog?.id === 'publishModal' && state.publishBusy){ cancelPublish(); return; }
     $$('.modal.open').forEach(modal => closeModal(modal.id));
     if($('#publicPreview').classList.contains('open')) closePublic();
     closeSidebar();
@@ -1555,6 +1854,12 @@ const params = new URLSearchParams(location.search);
 if(params.get('view')) setView(params.get('view'));
 if(params.get('reader')) openReader(params.get('reader'));
 if(params.get('public') === '1') openPublic();
+const publicRoute = location.hash.match(/^#public\/(.+)$/);
+if(publicRoute){
+  const id = decodeURIComponent(publicRoute[1]);
+  if(selectedPages().some(page => page.id === id)) state.publicActivePage = id;
+  openPublic();
+}
 </script>
 </body>
 </html>
