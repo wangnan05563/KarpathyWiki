@@ -3,12 +3,12 @@
 | 字段 | 值 |
 |---|---|
 | 任务 | T06660 · GitHub Wiki 竞品调研、PRD 编写及单文件 HTML DEMO |
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1（T06670 工程闭环修订） |
 | 编制日期 | 2026-11-28 |
 | 产品基线 | KarpathyWiki 三期已交付版本（本地 Markdown 知识库 + AI 检索 + 图谱 + 多主题 + 移动壳） |
 | 本 PRD 定位 | 三期之后的 Publishing 增量，暂称 **Publish 3.1**；不重开三期已交付范围，不替代 V3/V4/V5 SRS |
 | 配套 Demo | `T06660-GitHub-Wiki发布工作台DEMO.html`（单文件、无外部依赖） |
-| 文档状态 | 方案与原型完成，待产品/研发评审；Demo 仅用于验证信息架构与交互，不代表已实现 |
+| 文档状态 | v1.1 已补齐发布门禁、确定性产物、权限与安全边界，待产品/研发评审；Demo 仅用于验证信息架构与交互，不代表已实现 |
 
 ---
 
@@ -81,7 +81,7 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 - 优先读取官方文档、官方仓库 README、官方 release/changelog。
 - 架构信息以源码/官方文档为主；官方未披露的 SaaS 内部实现明确标注“未公开”，不臆造技术栈。
 - 用户反馈来自公开文档的“限制/FAQ”、第三方评测与迁移指南；第三方结论标注来源，不作为唯一事实依据。
-- Star 数与许可证为 2026-11-28 的 GitHub API/公开页面快照，仅用于活跃度参考，不代表产品质量。
+- 许可证以 2026-11-28 官方仓库 LICENSE/README 为准；本版不把未逐仓留证的 Star 数作为决策依据，也不将活跃度等同于产品质量。
 
 ### 2.3 一句话结论
 
@@ -89,7 +89,7 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 |---|---|---|---|
 | GitHub Wiki | 已托管在 GitHub 的小型开源项目 | 零成本、Git 原生、与仓库同权限 | 结构扁平、检索弱、无审阅流、样式不可控 |
 | GitBook | 需要对外发布产品文档的团队 | Git Sync + 可视化编辑 + 托管发布 | SaaS 依赖、复杂同步冲突、内部架构不透明 |
-| Wiki.js | 想自托管、又要 Git 备份的团队 | 存储适配器 + 多认证 + 多站点 | 无实时协作、v2/v3 版本过渡、运维门槛 |
+| Wiki.js | 想自托管、又要 Git 备份的团队 | v3 实时协作/审批、存储适配器、多认证与多站点 | Node.js 26 + PostgreSQL 17/18 的运维与升级门槛 |
 | Outline | 需要成熟团队 Wiki 的组织 | 编辑体验、权限、搜索、集成 | 自托管组件多、BSL 许可、重协作而非轻发布 |
 | Docmost | 想要 Notion/Confluence 替代的团队 | 实时协作、Space、页面树 | 企业能力分层、PostgreSQL + Redis + WS 运维 |
 | Docusaurus | 文档即代码的工程团队 | MDX、版本化、i18n、静态部署 | 无 CMS、无服务端搜索、无权限与在线编辑 |
@@ -103,23 +103,23 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 | 维度 | GitHub Wiki | GitBook | Wiki.js | Outline | Docmost | Docusaurus |
 |---|---|---|---|---|---|---|
 | 形态 | GitHub 仓库内置 | 托管 SaaS | 自托管开源 | 托管 + 自托管 | 自托管开源 | 静态站点生成器 |
-| 核心栈 | Ruby / Gollum / Git | 官方未披露内部栈；Git Sync + 托管渲染 | Node.js + Vue；v2 可选多种 DB，v3 以 PostgreSQL 为主 | Node.js + React/TS；PostgreSQL + Redis + S3 | NestJS + React/TS；PostgreSQL + Redis；Yjs/Hocuspocus | React + MDX；构建为静态 HTML/JS |
+| 核心栈 | Ruby / Gollum / Git | 官方未披露内部栈；Git Sync + 托管渲染 | Node.js 26 + Vue；PostgreSQL 17/18 | Node.js + React/TS；PostgreSQL + Redis + S3 | NestJS + React/TS；PostgreSQL + Redis；Yjs/Hocuspocus | React + MDX；构建为静态 HTML/JS |
 | 内容存储 | Git 仓库文件 | Git 仓库 + GitBook 内部块模型 | 数据库 + Git/对象存储适配器 | PostgreSQL + 对象存储 | PostgreSQL + 对象存储 | 仓库内 Markdown/MDX |
 | Git 同步 | 原生，clone/push | 双向 Git Sync（GitHub/GitLab） | 双向 Git sync（定时/手动） | 以 API/集成和导入导出为主，不是 Git-first | 以导入/导出和 API 为主，不是 Git-first | Git 仓库即源，CI 构建发布 |
 | 权限 | 绑定仓库读写权限；公开仓库可公开读 | 站点/空间/角色；企业 SSO | 细粒度页面/分组；OIDC/LDAP/SAML | Collections/组/访客/公开分享；SSO | Space/组成员；页面级权限部分为付费版 | 无应用级权限，取决于托管 |
 | 检索 | 基础关键词；无标签/分面 | 内置搜索 + AI 问答 | PostgreSQL 全文检索，标签过滤 | 全文搜索 + AI 问答 + Slack | 全文搜索，过滤器 | 需 Algolia/Typesense/本地搜索插件 |
 | 编辑体验 | 基础 Markdown/多标记编辑器 | 块编辑器 + Markdown + 变更请求 | Markdown/可视化/HTML 编辑器 | 块编辑器 + 实时协作 + 评论 | 块编辑器 + 实时协作 + 评论 | 本地 IDE + MDX，无在线编辑 |
 | 发布体验 | 仓库 wiki 页面，样式固定 | 一键发布、品牌、自定义域、SEO | 自建站点，主题/多站点 | 团队空间，公开分享 | 团队空间，公开分享 | 构建后部署 Pages/任意静态托管 |
-| 扩展性 | 低，受 Gollum/仓库限制 | 集成、API、MCP、CLI | 存储/认证/模块化；2.x GraphQL，v3 REST | API、Webhooks、MCP、20+ 集成 | API（企业版）、集成、导入器 | 插件/swizzling，React 组件 |
-| 实时协作 | 无 | 评论/变更请求；实时编辑能力以产品为准 | 无实时共编，编辑锁 | 有，实时协作 | 有，CRDT 实时协作 | 无 |
+| 扩展性 | 低，受 Gollum/仓库限制 | 集成、API、MCP、CLI | 存储/认证/模块化；v3 REST API | API、Webhooks、MCP、20+ 集成 | API（企业版）、集成、导入器 | 插件/swizzling，React 组件 |
+| 实时协作 | 无 | 评论/变更请求；实时编辑能力以产品为准 | v3 支持实时共编（Feedback Boards/Blog 除外） | 有，实时协作 | 有，CRDT 实时协作 | 无 |
 | 部署成本 | 最低 | 最低（付费 SaaS） | 中（Node + DB + 反代） | 高（DB + Redis + S3 + SMTP） | 中高（App + Collab + DB + Redis） | 低（静态托管） |
 | 适合的借鉴点 | Git 即历史 | 发布链路与审阅 | 存储适配器、认证 | 权限与编辑体验 | Spaces + CRDT | 版本化与静态产物 |
-| 主要短板 | 扁平、检索弱、无审阅 | 供应商依赖、同步冲突 | 版本过渡、无实时 | 重、自托管复杂、BSL | 付费边界、运维复杂 | 无 CMS/权限/AI 运行时 |
+| 主要短板 | 扁平、检索弱、无审阅 | 供应商依赖、同步冲突 | Node 26/PostgreSQL 17+ 升级与运维门槛 | 重、自托管复杂、BSL | 付费边界、运维复杂 | 无 CMS/权限/AI 运行时 |
 
 **矩阵解读**
 
 - “Git 原生”与“发布体验”在竞品中通常是二选一：GitHub Wiki 站在 Git 一侧，GitBook 站在体验一侧。
-- “协作”与“轻部署”也通常二选一：Outline/Docmost 能力强，但要求 PostgreSQL、Redis、对象存储和 WebSocket；Wiki.js 轻一些但没有实时共编。
+- “协作”与“轻部署”仍普遍二选一：Outline/Docmost 能力强但依赖多组件；Wiki.js 3 已具备实时共编，代价是 Node.js 26、PostgreSQL 17/18 与反向代理 WebSocket 配置。
 - KarpathyWiki 已经拥有本地 Markdown、AI 检索、图谱和主题，这些是竞品没有同时具备的组合。缺的不是又一个编辑器，而是**发布与审阅的中间层**。
 
 ---
@@ -193,10 +193,11 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 
 **架构事实**
 
-- Wiki.js 是 Node.js + Vue 的自托管 Wiki；官方主页强调 Node.js + PostgreSQL，支持 Docker/Compose、Kubernetes/Helm 与裸机部署。
-- v2 支持 PostgreSQL、MySQL/MariaDB、SQL Server、SQLite，推荐 PostgreSQL；v3 转向 PostgreSQL 16+ 与 REST API。
+- Wiki.js 3.0 已于 2026-11-01 正式发布，是 Node.js + Vue 的自托管 Wiki，支持 Docker/Compose、Kubernetes/Helm 与裸机部署；许可证为 AGPL-3.0。
+- 当前官方安装要求 Node.js 26、PostgreSQL 17 或 18，并需 `ltree`、`pg_trgm` 扩展；不再沿用 v2 的多数据库兼容结论。
 - 存储适配器支持 Git、local disk、S3/Azure/GCS 等；Git 模块支持双向同步、定时同步、手动 force sync，内容保持 Markdown。
 - 认证支持 OIDC、LDAP、SAML、本地账号；页面路径自由，支持多站点、全文检索、版本历史。
+- v3 提供实时协作与页面生命周期/审批规则，可按组配置审阅；实时共编不覆盖 Feedback Boards 与 Blog 两类内容。反代需转发 `X-Forwarded-*` 并允许 WebSocket 升级。
 
 **优势**
 
@@ -206,11 +207,11 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 
 **痛点**
 
-- 没有实时协作，编辑以锁/覆盖语义为主；多人同时写体验弱。
-- v2 维护、v3 长期未正式替代，版本选择是现实风险。
+- 实时协作要求正确的 WebSocket/反代配置；Feedback Boards 与 Blog 不适用该能力。
+- Node.js 26 与 PostgreSQL 17/18 形成明确的运行时门槛，升级窗口需提前规划。
 - 管理面板配置项多，渲染/扩展的文档密度不足，排障依赖 GitHub issues。
 - 仍需要 Node 进程、数据库、反向代理与备份体系；对个人用户偏重。
-- GraphQL/REST 的 API 学习成本高，简单自动化也要写不少样板。
+- v3 REST API 仍需要自动化客户端与错误处理，不能视为零成本接入。
 
 **可借鉴**
 
@@ -280,9 +281,9 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 
 **架构事实**
 
-- Docusaurus 是 Meta 维护的静态站点生成器，React + MDX；构建输出静态 HTML/JS，通常部署到 GitHub Pages、Netlify、Vercel 等。
+- Docusaurus 是 Meta 维护的静态站点生成器，React + MDX；当前官方文档版本为 3.10.2，构建输出静态 HTML/JS，通常部署到 GitHub Pages、Netlify、Vercel 等。
 - 官方支持文档版本化、i18n、客户端路由、SEO；搜索需要 Algolia DocSearch、Typesense 或本地搜索插件。
-- 没有应用服务端，因此没有内置权限、在线编辑、评论和服务端搜索。
+- 核心代码许可证为 MIT；没有应用服务端，因此没有内置权限、在线编辑、评论和服务端搜索。
 
 **优势**
 
@@ -384,7 +385,7 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 
 作为审阅人，我想看到待发布页面的变更摘要、AI 生成标记和评论，并能批准/退回，以便发布不是“一个人点按钮”。
 
-**验收**：每次发布前可生成审阅任务；批准/退回有操作者与时间；未批准页面不能进入 Must 发布流程（可配置）。
+**验收**：每次发布前为选中的非 private 页面生成审阅任务；仅 `reviewer` 角色可批准/退回，记录操作者、时间、页面内容 hash 与意见；默认只编译已批准当前版本的页面，`strictReview=true` 时任一选中页待审/退回即阻断整次构建；页面内容变化后原批准自动失效。
 
 ---
 
@@ -396,11 +397,11 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 |---|---|---|---|
 | PUB-M1 | 发布空间 | 创建 space：名称、slug、主题、导航、页面 allowlist、可见性 | 可创建/编辑/删除；slug 唯一；未选页面不可见 |
 | PUB-M2 | 页面选择与预览 | 页面树勾选；实时预览公开站点的标题/摘要/导航 | 选页数量/字数/资源体积实时汇总；预览与最终快照同渲染器 |
-| PUB-M3 | 发布检查 | 内链、外链、密钥/Token、私密页面、AI 标记、摘要、资源大小 | block 阻止发布；warn 可确认；检查结果写入 manifest |
-| PUB-M4 | 快照编译 | 将选中页面编译为独立静态站点（HTML/CSS/JS/搜索索引/资源） | 同一输入两次构建 SHA-256 一致；快照只读；失败不覆盖 current |
-| PUB-M5 | 只读公开站点 | 独立公开路由/静态包；导航、目录、搜索、深浅主题、移动适配 | 未登录可读；无写接口；无 AI 调用；320/1440 无溢出 |
+| PUB-M3 | 发布检查与审阅门 | 内链、外链、密钥/Token、私密页面、AI 标记、摘要、资源大小；最小审阅状态门 | block 阻止构建；warn 可确认；确定性检查写入 manifest；待审页面按 US-06 排除或阻断 |
+| PUB-M4 | 快照编译 | 将已批准且选中的页面编译为独立静态站点（HTML/CSS/JS/搜索索引/资源） | 同一冻结输入两次构建 SHA-256 一致；快照只读；失败不覆盖 current；构建锁/幂等/清理按 §10.3 |
+| PUB-M5 | 只读公开站点 | 独立公开路由/静态包；导航、目录、搜索、深浅主题、移动适配 | public 未登录可读、unlisted 持有效 token 可读；无写接口；无 AI 调用；320/1440 无溢出 |
 | PUB-M6 | 快照历史与回滚 | 快照列表、manifest、回滚、删除旧快照 | 回滚后 URL 不变；旧快照可校验；删除需二次确认 |
-| PUB-M7 | 发布可见性 | `public` / `unlisted` / `private` 三档；未列出不进搜索/站点地图 | private 永不编译；unlisted 需 token；public 可索引 |
+| PUB-M7 | 发布可见性与基础 token | `public` / `unlisted` / `private` 三档；未列出不进公开搜索/站点地图；基础 token 签发/校验/过期/撤销 | private 永不编译；unlisted 默认排除静态包，同进程运行时必须校验 HMAC token；纯静态托管须由鉴权网关提供同等保护 |
 | PUB-M8 | 基础可访问性 | 键盘、焦点环、对比度、减少动画、语义标签 | WCAG 2.1 AA 关键路径；axe 无 P0/P1；1440/375 键盘可完成阅读 |
 
 ### 7.2 Should（本期应该）
@@ -408,8 +409,8 @@ GitHub Wiki 的零成本、GitBook 的发布体验、Wiki.js 的 Git sync、Outl
 | ID | 需求 | 说明 | 验收标准 |
 |---|---|---|---|
 | PUB-S1 | Git 导出 | 将快照导出到本地 Git 仓库的指定分支；可选 GitHub PR | 临时 index，不污染工作区；commit 含 snapshotId；失败可重试 |
-| PUB-S2 | 发布审阅队列 | 页面级 approve/reject、评论、AI 标记确认 | 操作者/时间可追溯；未批准页面受策略控制 |
-| PUB-S3 | 分享链接 | 带过期时间/口令的只读链接；可撤销 | token HMAC 校验；过期 401；撤销立即失效 |
+| PUB-S2 | 增强审阅队列 | 在 Must 最小审阅门之上增加批量操作、评论串、AI 标记逐条确认与通知 | 最小 approve/reject 不依赖本项；增强操作仍记录操作者/时间/hash |
+| PUB-S3 | 增强分享链接 | 在 Must 基础 token 之上增加一次性口令、自定义有效期与分享管理 UI | 基础签发/校验/过期/撤销不依赖本项；口令不明文落盘 |
 | PUB-S4 | SEO/分享元数据 | title/description/OG/JSON-LD/sitemap/robots | 每页唯一 title；公开页 sitemap；unlisted noindex |
 | PUB-S5 | 发布差异 | 与上一快照比较新增/修改/删除页面 | 展示页面级 diff 摘要；不泄露未发布页面 |
 | PUB-S6 | 发布回执 | 构建日志、耗时、检查结果、文件清单 | 可从 UI 下载 JSON；失败有可读原因 |
@@ -458,16 +459,17 @@ KarpathyWiki 工作台
 1. 选择“新建发布空间”，输入名称/slug/可见性。
 2. 在页面树中勾选页面；系统实时计算字数、资源体积、内链闭包。
 3. 点击“运行发布检查”。
-4. 修复 block 项；对 warn 项逐条确认。
-5. 生成快照；查看预览；下载 manifest。
-6. 发布：同进程挂载 `/p/<slug>/`，或导出静态包。
+4. 修复 block 项；对 warn 项逐条确认；为选中页面生成/完成审阅。
+5. 冻结构建输入并获取 space 级构建锁；仅编译已批准的当前页面版本。
+6. 原子生成快照；查看预览；下载 manifest 与独立构建回执。
+7. 发布：同进程挂载 `/p/<slug>/`，或导出静态包；静态包默认不含 unlisted。
 
 ### 8.3 核心流程：增量发布
 
 1. 对比当前 vault 与上一快照的页面 hash。
 2. 只重建变更页与依赖它们的导航/搜索索引。
-3. 重新运行检查；生成新快照 v2。
-4. 保留 v1；`current` 指向 v2；失败自动保持 v1。
+3. 重新运行检查与审阅门；仅重建变更页及其导航/搜索依赖。
+4. 保留 v1；`current` 指向 v2；失败自动保持 v1。命中同 `Idempotency-Key` + 内容哈希时返回既有快照，不重复构建。
 
 ### 8.4 核心流程：Git 导出
 
@@ -475,14 +477,15 @@ KarpathyWiki 工作台
 2. 在临时 `GIT_INDEX_FILE` 中写入快照文件，创建 tree/commit。
 3. 更新分支时使用 fast-forward 检查；非快进则拒绝并提示，不 force push。
 4. 可选调用 GitHub API 创建 PR；token 从环境/加密存储读取，不写日志。
-5. 记录 commit SHA 到 manifest 与发布回执。
+5. 记录 commit SHA 到独立可变导出回执；禁止回写不可变 manifest。
 
 ### 8.5 核心流程：回滚
 
 1. 在快照列表选择目标快照。
 2. 校验 manifest 和关键文件 SHA-256。
-3. 原子切换 `current.json`。
+3. 原子切换本地 `current.json`；同进程站点立即指向目标快照。
 4. 旧快照保持只读；清理策略按 retention 执行。
+5. 已导出的远端分支/Pages 不随本地回滚自动变化；远端恢复必须显式导出目标快照或由部署平台恢复对应版本，并生成新的导出回执。UI 必须区分“本地已回滚”和“远端已恢复”。
 
 ### 8.6 公开站点信息架构
 
@@ -597,37 +600,54 @@ KarpathyWiki 工作台
 | `review-store` | 评论、approve/reject、AI 标记确认 | 与页面版本绑定 |
 | `git-exporter` | 临时 index 写 commit、分支更新、可选 PR | 不污染工作区；不 force push |
 
-### 10.3 快照模型
+### 10.3 快照模型与确定性契约
 
 ```text
 data/publish/
 └─ spaces/<spaceId>/
-   ├─ space.json                 # 名称、slug、可见性、主题、导航
-   ├─ current.json               # 指向最新快照
-   └─ snapshots/<snapshotId>/
-      ├─ manifest.json           # 版本、时间、页面/资产哈希、检查结果
-      ├─ site/                   # 可独立部署的静态站点
-      │  ├─ index.html
-      │  ├─ pages/<slug>.html
-      │  ├─ assets/
-      │  └─ search-index.json
-      └─ build.log
+   ├─ space.json                 # 名称、slug、可见性、主题、导航、审阅策略
+   ├─ current.json               # 可变指针：snapshotId + 切换时间 + 操作者
+   ├─ snapshots/<snapshotId>/    # 创建后只读
+   │  ├─ manifest.json           # 确定性内容清单，无时间/buildId/Git SHA
+   │  └─ site/                   # 可独立部署的静态站点
+   │     ├─ index.html
+   │     ├─ pages/<slug>.html
+   │     ├─ assets/
+   │     └─ search-index.json
+   └─ receipts/
+      ├─ builds/<buildId>.json   # 可变构建回执与日志
+      └─ exports/<exportId>.json # 可变 Git/Pages 导出回执
 ```
+
+**冻结输入**：取得 space 级排他构建锁后，将 allowlist、导航、可见性、审阅结论、主题/渲染器版本、选中 Markdown 与资源复制到临时 staging 目录；构建期间只读 staging，不再访问实时 vault。Markdown 统一 UTF-8/LF，路径与页面按规范化 path 升序，JSON 使用固定键序且不写空白，资源保留原始字节。
+
+**确定性定义**：
+
+1. `inputHash = SHA-256(CanonicalJSON(frozenInput))`；`CanonicalJSON` 为 UTF-8、对象键按 Unicode 码点递归升序、无空白、无运行时字段。页面/资源按规范 path 升序，其余数组必须采用冻结 schema 中显式定义的顺序。审阅输入只含页面 hash、结论与 reviewer 身份；操作时间留在审阅审计/构建回执。
+2. `snapshotId = "snap-" + inputHash 前 20 位十六进制`；相同冻结输入必须得到相同 ID。
+3. `manifestHash = SHA-256(manifest.json 原始字节)`；`site/` 内每个 HTML/CSS/JS/JSON/资源文件的 SHA-256 写入 manifest 的 `files`，manifest 本身不写入该清单以避免自引用。
+4. 同一 `inputHash` + 编译器/依赖锁定版本，两次独立构建的 `manifest.json`、`site/` 全部文件字节与哈希必须一致。不得嵌入构建时间、绝对路径、随机 ID、Git commit、外链网络探测结果或机器信息。
+5. 外链可达性只进入可变构建回执；因为网络结果会随时间变化，不属于确定性输入。内链、密钥、私密页、AI 标记、摘要与资源大小等静态检查写入 manifest。
+6. `POST snapshots` 接受 `Idempotency-Key`，以 `(spaceId, Idempotency-Key, inputHash)` 去重；同键同输入返回既有快照，同键不同输入返回 409。并发请求由 space 构建锁串行化。
+7. 成功时 staging 原子改名为只读快照目录，最后原子切换 `current.json`；失败/取消时删除本次 staging 与临时索引，不触碰 current、旧快照或用户工作区。
 
 `manifest.json` 最小字段：
 
 ```json
 {
   "schemaVersion": 1,
-  "snapshotId": "20261128-001",
+  "snapshotId": "snap-0123456789abcdef0123",
   "spaceId": "research-notes",
-  "createdAt": "2026-11-28T12:00:00+08:00",
-  "source": {"vaultHash": "sha256:...", "pageCount": 12},
+  "inputHash": "sha256:...",
+  "compiler": {"name": "karpathy-publish", "version": "3.1.0", "configHash": "sha256:..."},
+  "source": {"selectedContentHash": "sha256:...", "pageCount": 12},
   "pages": [{"path": "notes/a.md", "slug": "a", "hash": "sha256:...", "visibility": "public"}],
   "checks": [{"id": "link-integrity", "status": "pass", "count": 0}],
-  "git": {"branch": "publish/research-notes", "commit": "..."}
+  "files": [{"path": "pages/a.html", "hash": "sha256:...", "bytes": 1234}]
 }
 ```
+
+构建回执至少包含 `buildId`、`snapshotId`、`inputHash`、操作者、开始/结束时间、耗时、构建日志、warn 确认、外链检查观测、审阅审计引用与失败原因。导出回执至少包含 `exportId`、`snapshotId`、target、branch、commit SHA、远端版本/部署 ID、操作者、时间与结果。二者均可追加/重试，但绝不能被写入已封存快照。
 
 ### 10.4 渲染一致性
 
@@ -641,7 +661,7 @@ data/publish/
 - 快照构建时生成 `search-index.json`：title、summary、path、section、tags、chunks（标题+正文片段）。
 - 公开端本地加载索引，支持标题/正文/标签加权、中文子串与拼音首字母（可选）；不调用外部搜索服务。
 - 1000 页以内索引目标 < 300KB gzip；查询 P95 < 100ms（桌面 Chrome/Edge，普通 SSD）。
-- 私有/未列出页面永远不进入索引。
+- `private` 页面永不进入任何索引；`unlisted` 内容不进入公开 `search-index.json`。若同进程运行时提供受保护搜索，必须使用独立索引并在每次查询前校验 token，响应与缓存同样不得绕过鉴权。
 
 ### 10.6 Git 导出策略
 
@@ -653,30 +673,42 @@ data/publish/
 - 可选 GitHub API 创建 PR（Should/Could），但 PR 只是审阅通道，不是发布前置。
 - 提交信息格式：`publish(<space>): snapshot <snapshotId> (<pageCount> pages)`。
 
-### 10.7 权限模型
+### 10.7 权限、可见性与审阅模型
 
 | 层 | 规则 |
 |---|---|
-| 本地应用 | 沿用现有 RBAC；只有管理员/空间 owner 能创建发布空间 |
-| 页面 | `private` 永不编译；`unlisted` 仅 token 可读；`public` 可被搜索引擎索引 |
-| 公开站点 | 只读；无 cookie 写操作；token 只存在 URL/请求头，不进 referrer |
+| 本地角色 | `admin` 管理全部空间与 reviewer 授权；`space_owner` 管理所属空间、选页、构建、回滚与导出；`reviewer` 仅对所属空间批准/退回；`operator` 可执行检查/构建但不能批准自己提交的页面；`reader` 只读工作台内容。所有写操作记录操作者与时间 |
+| 审阅门 | 审阅记录绑定 `(spaceId, path, contentHash)`；内容变化即失效。默认排除未批准页，`strictReview=true` 则阻断整个构建；批准与发布不得由同一操作者完成 |
+| 可见性优先级 | `private` > `unlisted` > `public`。页面自身 private 永远优先；space 为 private 时全部页面按 private 处理；space 为 unlisted 时 public 页降级为 unlisted；space/public 均不能提升页面 private。最终可见性写入冻结输入与 manifest |
+| 公开站点 | 只读；无写 API、无模型调用；token 只通过受控请求头/短期 HttpOnly Cookie 传递，不进入 URL 查询串、日志、history 或 referrer；页面设置 `Referrer-Policy: no-referrer`、`Cache-Control: no-store` |
+| 静态托管边界 | 默认静态包排除 unlisted 及其搜索内容。若必须托管 unlisted，必须提供能校验 token 的鉴权网关/边缘函数；纯静态文件服务不能凭 URL 或请求头保护未授权内容，未配置网关时禁止导出 unlisted |
+| token 生命周期 | Must 支持签发、HMAC 校验、绝对过期与撤销；仅存 token 摘要/元数据，不明文存 token；撤销立即失效。刷新/重发生成新 token，历史记录只保留状态与操作者 |
 | Git | 分支权限由 Git 托管方决定；应用不把 GitHub collaborator 自动映射为本地角色 |
 
 ### 10.8 API 草案
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/api/publish/spaces` | 空间列表 |
-| POST | `/api/publish/spaces` | 创建空间 |
-| PUT | `/api/publish/spaces/:id` | 修改空间/allowlist |
-| POST | `/api/publish/spaces/:id/check` | 运行检查，返回 pass/warn/block |
-| POST | `/api/publish/spaces/:id/snapshots` | 生成快照 |
-| GET | `/api/publish/spaces/:id/snapshots` | 快照列表 |
-| POST | `/api/publish/spaces/:id/rollback` | 切换 current |
-| POST | `/api/publish/spaces/:id/git-export` | 导出 Git |
-| POST | `/api/publish/spaces/:id/share` | 创建分享 token |
-| GET | `/p/:slug/` | 公开站点（只读） |
-| GET | `/p/:slug/search-index.json` | 公开搜索索引 |
+| GET | `/api/publish/spaces` | 空间列表（PUB-M1） |
+| POST | `/api/publish/spaces` | 创建空间（PUB-M1） |
+| GET / PUT / DELETE | `/api/publish/spaces/:id` | 读取/修改空间与 allowlist/删除空间；删除需二次确认且保留审计（PUB-M1） |
+| POST | `/api/publish/spaces/:id/check` | 运行检查，返回 pass/warn/block（PUB-M3） |
+| GET / POST | `/api/publish/spaces/:id/reviews` | 列出/生成审阅任务（PUB-M3、US-06） |
+| POST | `/api/publish/spaces/:id/reviews/:reviewId/decision` | reviewer 批准/退回，绑定页面 hash（PUB-M3、US-06） |
+| POST | `/api/publish/spaces/:id/snapshots` | 冻结输入并生成快照；必填 `Idempotency-Key`（PUB-M4） |
+| GET | `/api/publish/spaces/:id/snapshots` | 快照列表（PUB-M6） |
+| GET / DELETE | `/api/publish/spaces/:id/snapshots/:snapshotId` | 校验/下载 manifest 与删除非 current 快照（PUB-M6） |
+| POST | `/api/publish/spaces/:id/rollback` | 校验并切换本地 current（PUB-M6） |
+| GET | `/api/publish/spaces/:id/diff?base=&target=` | 快照页面级差异（PUB-S5） |
+| GET | `/api/publish/spaces/:id/receipts/builds/:buildId` | 构建回执与日志（PUB-S6） |
+| POST / GET | `/api/publish/spaces/:id/git-exports` | 创建导出/列出导出回执（PUB-S1、PUB-S6） |
+| GET | `/api/publish/spaces/:id/receipts/exports/:exportId` | Git/Pages 导出回执（PUB-S6） |
+| POST | `/api/publish/spaces/:id/share-tokens` | 签发基础 HMAC token（PUB-M7） |
+| POST | `/p/:slug/token/redeem` | 以 JSON body 交换 token 为短期 HttpOnly Cookie，再跳转无 token 的干净 URL（PUB-M7） |
+| GET | `/api/publish/spaces/:id/share-tokens` | token 元数据/状态，不返回明文（PUB-M7） |
+| DELETE | `/api/publish/spaces/:id/share-tokens/:tokenId` | 撤销 token（PUB-M7） |
+| GET | `/p/:slug/` | 公开站点；unlisted 先校验 token（PUB-M5、PUB-M7） |
+| GET | `/p/:slug/search-index.json` | 仅 public 的公开搜索索引；unlisted 索引不得使用此路由（PUB-M5、PUB-M7） |
 
 ---
 
@@ -688,7 +720,9 @@ data/publish/
 | API Key/Token 泄露 | 发布检查正则 + 熵检测；命中 block；日志脱敏 |
 | XSS | Markdown HTML allowlist + CSP；公开站点禁止内联脚本（除固定只读 runtime） |
 | 路径穿越 | slug 白名单；快照路径规范化；禁止 `..` |
-| 分享链接扩散 | HMAC token、过期、撤销、`Referrer-Policy: no-referrer` |
+| 分享链接扩散 | HMAC token、过期、撤销、`Referrer-Policy: no-referrer`；不进入 URL 查询串/日志/history；未授权响应与缓存不泄露内容 |
+| 外链检查 SSRF | 仅允许 http/https；解析 DNS 并拒绝 loopback、private、link-local、multicast、metadata 地址；每次重定向重新校验；限制端口、超时、响应体与重定向次数；禁止云元数据端点；外网探测在隔离任务中执行并记录观测 |
+| 并发/半成品发布 | space 构建锁、冻结 staging、幂等键、原子改名与 current 切换；取消/失败清理临时目录和 `GIT_INDEX_FILE` |
 | AI 成本外溢 | 公开站点默认无模型调用；AI 只在登录工作台内使用；公开 AI 为 Could 且需限额 |
 | Git 凭据泄露 | 环境变量/加密存储；命令日志脱敏；不把 token 拼进 remote URL |
 | 供应链 | 不引入新的运行时服务；发布产物静态化；依赖锁定 |
@@ -702,10 +736,10 @@ data/publish/
 | NFR-01 | 1000 页快照构建 | 首次 < 60s；增量 < 15s（普通 SSD，单进程） |
 | NFR-02 | 公开首屏 | 4G/中端手机 TTI < 2.5s；静态 HTML 可先读正文 |
 | NFR-03 | 搜索 | 1000 页 P95 < 100ms；索引 gzip < 300KB |
-| NFR-04 | 快照确定性 | 同一输入两次构建 manifest/HTML SHA-256 一致 |
+| NFR-04 | 快照确定性 | 按 §10.3 冻结输入；同 `inputHash` + 锁定编译器版本两次构建的 manifest 与全部 site 文件 SHA-256 一致；时间/buildId/Git SHA 仅在可变回执 |
 | NFR-05 | 可访问性 | WCAG 2.1 AA 关键路径；320/375/769/1440 无横向溢出 |
 | NFR-06 | 回滚 | 切换 < 2s；失败保持 current 不变 |
-| NFR-07 | 安全 | 发布检查 block 命中率 100%；私密页零进入快照 |
+| NFR-07 | 安全检查 | 版本化 fixture：密钥/私密页/绝对路径逃离样本召回率 100%、漏报 0；正常文档 fixture 的 block 误报率 ≤ 2%；断链/缺摘要 warn 样本召回率 ≥ 95%；任一 private 页进入快照即失败 |
 | NFR-08 | 可观测性 | 每次构建生成 buildId、耗时、页数、体积、检查摘要 |
 
 ---
@@ -714,19 +748,20 @@ data/publish/
 
 | 阶段 | 范围 | 产出 | 退出条件 |
 |---|---|---|---|
-| M1 发布模型 | space、allowlist、可见性、导航、manifest | 可保存/加载 space；不生成站点 | 数据模型评审通过 |
-| M2 快照编译 | 渲染器复用、资源复制、搜索索引、快照目录 | 本地可打开静态站点 | 黄金样例 + 确定性测试通过 |
-| M3 发布检查 | 内链/外链/密钥/AI 标记/摘要 | block/warn UI；检查报告 | 私密页/密钥零漏出 |
-| M4 工作台 UI | 发布空间三栏、预览、进度、快照历史 | 可完成首次发布 | 1440/769/375 验收 |
-| M5 公开站点 | 只读路由、主题、搜索、移动、分享 token | 无登录可读 | 无 AI 调用、无写接口 |
-| M6 审阅与 Git | 审阅队列、Git 导出、回执 | 导出 commit/PR | 导出不污染工作区 |
-| M7 打磨 | 回滚、差异、SEO、性能 | 生产可用 | NFR 全部达标 |
+| M1 发布模型 | space、allowlist、可见性优先级、角色、审阅策略、manifest | 可保存/加载 space 与最小审阅任务 | 数据模型评审通过；Must 不依赖 Should |
+| M2 发布检查 | 内链/外链/SSRF/密钥/AI 标记/摘要/资源、fixture | block/warn UI；检查报告 | NFR-07 通过；外链探测不进 manifest |
+| M3 快照编译 | 渲染器复用、冻结输入、构建锁/幂等、资源与索引、原子发布 | 本地可打开只读静态站点 | 黄金样例 + 确定性 + 失败清理测试通过 |
+| M4 工作台与 Must 闭环 | 三栏、预览、检查、最小审阅门、快照历史、回滚 | 可完成首次发布与本地回滚 | 审阅门/回滚/响应式验收通过 |
+| M5 公开站点 | 只读路由、主题、搜索、移动、基础 token 签发/撤销、静态托管边界 | public 无登录可读；unlisted 鉴权可读 | 无 AI/写接口；未授权零泄露 |
+| M6 Git 与增强能力 | Git 导出、差异、构建/导出回执、增强审阅/分享 | 导出 commit 与可下载回执 | 导出不污染工作区；远端回滚边界可辨 |
+| M7 打磨 | SEO、性能、保留策略、可访问性回归 | 生产可用 | NFR 全部达标 |
 
 ### 发布门槛
 
-- M2 前不得对外宣称“可发布”；Demo 只是原型。
-- M5 前必须完成安全检查；公开站点默认关闭。
-- M6 的 Git 导出必须先通过临时 index 测试，禁止直接 `git add .`。
+- M3 前不得生成可发布快照；M2 检查与审阅门必须先通过，Demo 只是原型。
+- M5 前必须完成安全检查、基础 token 生命周期与未授权访问测试；公开站点默认关闭。
+- M6 的 Git 导出必须先通过临时 index 测试，禁止直接 `git add .`；导出 SHA 只进入导出回执。
+- 任何阶段都不得用 Should/Could 能力补齐 Must 验收缺口。
 
 ---
 
@@ -734,12 +769,15 @@ data/publish/
 
 ### 14.1 单元/集成
 
-- 快照确定性：固定 12 页输入，两次构建 HTML/manifest 哈希一致。
+- 快照确定性：固定 12 页冻结输入，在隔离目录连续构建两次，逐文件比较 manifest/site 字节与 SHA-256；注入不同时间、路径与 buildId 后哈希仍不变。
+- 构建闭环：并发请求串行；同幂等键同输入返回同快照；同键异输入 409；取消/异常后 staging 与临时索引清空，current 不变。
 - 渲染一致性：同一 Markdown 在工作台/公开站点的语义树一致。
-- 发布检查：密钥样例、私密页引用、断链、缺摘要、AI 标记各至少 1 条 fixture。
-- 搜索：中文/英文/标签/空结果；1000 页合成索引 P95 < 100ms。
-- Git：临时 index 导出、分支 fast-forward、非快进拒绝、无 token 日志。
-- 回滚：current 原子切换；损坏快照拒绝。
+- 发布检查：版本化 fixture 覆盖密钥、私密页、路径穿越、断链、缺摘要、AI 标记与 SSRF 地址；按 NFR-07 统计召回/漏报/误报。
+- 审阅门：批准绑定 hash；改页后批准失效；待审默认排除、strict 阻断；非 reviewer 与同人发布被拒绝。
+- 搜索：中文/英文/标签/空结果；1000 页合成索引 P95 < 100ms；public 查询不能命中 unlisted/private。
+- token：签发/有效/过期/撤销/重发；明文不落盘；日志、URL、history、referrer 与未授权缓存零泄露。
+- Git：临时 index 导出、分支 fast-forward、非快进拒绝、无 token 日志；manifest 在导出前后哈希不变。
+- 回滚：本地 current 原子切换；损坏快照拒绝；远端状态不被误报为已恢复。
 
 ### 14.2 UI 验收
 
@@ -752,9 +790,10 @@ data/publish/
 ### 14.3 发布验收
 
 - 只发布选中页；未选页在快照文件、搜索索引、sitemap 中零命中。
-- block 项阻止生成；warn 项必须显式确认。
-- 快照 manifest 可校验；回滚 URL 不变。
-- Git 导出生成 commit；工作区 `git status` 无新增改动。
+- block 项与 strict 审阅门阻止生成；warn 项必须显式确认。
+- 未选/private 页在文件、索引、sitemap 零命中；unlisted 在默认静态包零命中。
+- 快照 manifest 可校验；本地回滚 URL 不变；远端恢复需独立导出回执。
+- Git 导出生成 commit；工作区 `git status` 无新增改动；manifest 字节不变。
 
 ### 14.4 Demo 验收
 
@@ -792,7 +831,7 @@ data/publish/
 
 ## 17. 参考资料
 
-> 访问日期：2026-11-28。Star 数为当日快照，仅作活跃度参考。
+> 访问日期：2026-11-28。许可证与版本以当日官方页面为准；本版不声明未逐仓留证的 Star 快照。
 
 ### GitHub Wiki / Gollum
 
@@ -809,10 +848,10 @@ data/publish/
 
 ### Wiki.js
 
-- Wiki.js 官方主页 — https://js.wiki/
-- Wiki.js Git 存储模块 — https://docs.requarks.io/storage/git
-- Wiki.js 2.0 Beta Release Notes — https://docs.requarks.io/releases/beta
-- 第三方运维评测（版本/实时协作限制） — https://selfhostedguides.com/wikijs-knowledge-base/
+- Wiki.js 3.0 正式发布说明（稳定版、实时协作、审批） — https://js.wiki/blog/2026-wiki-js-3-release
+- Wiki.js 当前安装要求（Node.js 26、PostgreSQL 17/18、扩展、反代） — https://docs.js.wiki/setup/requirements
+- Wiki.js 官方仓库与 LICENSE（AGPL-3.0） — https://github.com/requarks/wiki
+- Wiki.js 当前文档入口 — https://docs.js.wiki/
 
 ### Outline
 
@@ -822,14 +861,16 @@ data/publish/
 
 ### Docmost
 
+- Docmost 官方仓库（功能、AGPL 核心与企业许可边界） — https://github.com/docmost/docmost
 - Docmost 官方文档 — https://docmost.com/docs/
-- DeepWiki 架构拆解（NestJS/Yjs/Hocuspocus/Redis） — https://deepwiki.com/docmost/docmost
-- 第三方 Docker 架构说明 — https://contabo.com/blog/de/was-ist-docmost-open-source-alternative-zu-confluence/
+- DeepWiki 架构拆解（NestJS/Yjs/Hocuspocus/Redis，辅助来源） — https://deepwiki.com/docmost/docmost
 
 ### Docusaurus
 
-- Docusaurus 官方介绍 — https://docusaurus.io/docs/3.8.1
-- Docusaurus 部署（GitHub Pages） — https://docusaurus.io/docs/3.4.0/deployment
+- Docusaurus 当前官方文档（3.10.2） — https://docusaurus.io/docs
+- Docusaurus 部署 — https://docusaurus.io/docs/deployment
+- Docusaurus 官方仓库 — https://github.com/meta/docusaurus
+- Docusaurus LICENSE（MIT） — https://github.com/meta/docusaurus/blob/main/LICENSE
 
 ### 项目内基线
 
@@ -842,7 +883,9 @@ data/publish/
 
 ## 18. 本次回写
 
-- 产出本 PRD 与配套单文件 Demo。
-- 竞品矩阵覆盖 6 个 GitHub 生态产品；架构信息以官方/源码为主，未披露项已标注。
-- 未修改现有业务代码；Demo 仅作交互/视觉验证。
-- 后续实施建议拆分为：发布模型与检查、快照编译器、公开站点、审阅/Git 导出四个独立任务，避免单任务过大。
+- v1.0 产出本 PRD 与配套单文件 Demo；竞品矩阵覆盖 6 个 GitHub 生态产品。
+- v1.1（T06670）更新 Wiki.js 3 与 Docusaurus 当前官方事实，移除未留证的 Star 声明。
+- v1.1 将最小审阅门与基础 token 生命周期纳入 Must，解除对 Should 的隐式依赖。
+- v1.1 分离确定性 manifest、构建回执与导出回执，补齐构建锁、幂等、输入冻结、失败清理与远端回滚边界。
+- v1.1 补齐角色/可见性优先级、API、SSRF 与可测安全检查门禁，路线图调整为 check→compile。
+- 未修改现有业务代码；Demo 仅作交互/视觉验证，其修订由 T06671 独立跟踪。
