@@ -79,6 +79,12 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 
 修复记录：导航分组标签原 `#a4a7ab`/55% 透明度在 10px 粗体下对比度 2.41:1，已改为 `#5f6368` 不透明；`ADMIN` 徽章原 3.77:1，已改为 `#a4161a` on `#f9e4d5`。复测均无违规。
 
+### 2.5 回滚 UI 实测（PUB-M6）
+
+- 种子空间：`KarpathyWiki 公开笔记`，2 个快照；当前为 `snap-f84fb5159711ad321ab4`（1 页），历史为 `snap-efecec7ce5c82bb08cd9`（3 页）。
+- 在快照页点击“回滚到此”，确认弹窗后 current 切换为 `snap-efe...`；再次回滚为 `snap-f84...`，URL `/wiki/p/karpathy-notes/` 不变。
+- 证据：`rollback-ui.json`（before/after 的 `current` 行与 API `currentSnapshotId`）、`rollback-ui.png`。
+
 ## 3. AC 场景对照
 
 | 需求 | 验收点 | 证据 |
@@ -88,7 +94,7 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 | PUB-M3 检查与审阅门 | 内链、密钥/隐私、AI 标记、摘要、资源大小；block 阻断；warn 确认；审阅 hash 失效 | `checks.ts`；`publish.test.ts` 私密/密钥/断链/审阅测试；工作台检查面板 |
 | PUB-M4 快照编译 | 同输入两次 SHA-256 一致；只读；失败不覆盖 current；构建锁/幂等/清理 | `builder.ts`、`manifest.ts`、`store.ts`；`publish.test.ts` 幂等/锁/失败测试 |
 | PUB-M5 只读公开站点 | public 未登录可读；unlisted token；无写接口；导航/目录/搜索/主题/移动适配 | `public.ts`；`publish-routes.test.ts`；`public-site-a11y.png` |
-| PUB-M6 历史与回滚 | 快照列表、manifest、diff、回滚、删除；回滚 URL 不变 | `routes.ts` 的 snapshots/diff/rollback/receipts；`Publish.vue` 快照页 |
+| PUB-M6 历史与回滚 | 快照列表、manifest、diff、回滚、删除；回滚 URL 不变 | `routes.ts` 的 snapshots/diff/rollback/receipts；`Publish.vue` 快照页；`rollback-ui.json` 实测 current 切换 |
 | PUB-M7 可见性与 Token | private 永不编译；unlisted 运行时 HMAC 校验；签发/校验/过期/撤销 | `visibility.ts`、`token.ts`；Token 单元测试与路由测试 |
 | PUB-M8 可访问性 | axe 无 P0/P1；1440/375 可读 | 两个 axe JSON 均为 0 violations |
 | NFR-01 性能 | 1000 页 < 60s；索引 gzip < 300KB | 稳态 16.1s；gzip 19.9KB；见 §2.3 |

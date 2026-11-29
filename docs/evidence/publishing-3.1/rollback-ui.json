@@ -1,0 +1,45 @@
+{
+  "before": {
+    "rows": [
+      {
+        "text": "snap-f84fb5159711ad321ab4 历史 1 页 · 2026/11/29 15:54:50 sha256:f84fb5159711ad321ab4c07d0cc7625d766f9d10c7460bf47ec85b6a07bec4c1 与当前对比 回滚到此",
+        "current": false
+      },
+      {
+        "text": "snap-efecec7ce5c82bb08cd9 current 3 页 · 2026/11/29 15:51:21 sha256:efecec7ce5c82bb08cd983b33ea64d56e49fd06d0432ed5729b3aafbb512fd0e 与当前对比",
+        "current": true
+      }
+    ],
+    "buttons": [
+      "与当前对比",
+      "回滚到此",
+      "与当前对比"
+    ]
+  },
+  "after": {
+    "rows": [
+      {
+        "text": "snap-f84fb5159711ad321ab4 current 1 页 · 2026/11/29 15:54:50 sha256:f84fb5159711ad321ab4c07d0cc7625d766f9d10c7460bf47ec85b6a07bec4c1 与当前对比",
+        "current": true
+      },
+      {
+        "text": "snap-efecec7ce5c82bb08cd9 历史 3 页 · 2026/11/29 15:51:21 sha256:efecec7ce5c82bb08cd983b33ea64d56e49fd06d0432ed5729b3aafbb512fd0e 与当前对比 回滚到此",
+        "current": false
+      }
+    ],
+    "notice": "",
+    "bodyText": "分享空间\n受限链接 · 0 个快照\n已回滚到 snap-f84fb5159711ad321ab4\n关闭\nKarpathyWiki 公开笔记\npublic\n\n/wiki/p/karpathy-notes/\n复制\n打开\n\n预览\n访问 Token\n发布快照\n选页 1\n发布检查 —\n快照 2\n设置\n\nSNAPSHOTS\n\n快照历史\n\n快照只读、不可原地编辑；回滚只切换 current，不删除历史。\n\n刷新\nsnap-f84fb5159711ad321ab4\ncurrent\n1 页 · 2026/11/29 15:54:50\nsha256:f84fb5159711ad321ab4c07d0cc7625d766f9d10c7460bf47ec85b6a07bec4c1\n与当前对比\nsnap-efecec7ce5c82bb08cd9\n历史\n3 页 · 2026/11/29 15:51:21\nsha256:efecec7ce5c82bb08cd983b33ea64d56e49fd06d0432ed5729b3aafbb512fd0e\n与当前对比\n回滚到此\n\nBUILD RECEIPT\n\n构建回执\n成功\nbld-597b4d5b-9b4c-4ccb-895b-461bb77c02b3\n2026/11/29 15:54:50 · 215 ms · 1 页\n下载 JSON\n失败\nbld-9d71377f-87c2-4ab9-8793-70d9b7aec26d\n2026/11/29 15:53:45 · 31 ms · 0 页\n\n发布检查未通过：页面不存在或不可读: 选页 concepts/llm-wiki.md 不存在或无法读取。；页面不存在或不可读: 选页 entities/snapshot.md 不存在或无法读取。\n\n下载 JSON\n失败\nbld-d742c7fb-6266-4691-97bb-1e711c1aff18\n2026/11/29 15:52:55 · 31 ms · 0 页\n\n发布检查未通过：页面不存在或不可读: 选页 concepts/llm-wiki.md 不存在或无法读取。；页面不存在或不可读: 选页 entities/snapshot.md 不存在或无法读取。\n\n下载 JSON\n失败\nbld-50364c73-e15b-44a3-b98a-39d86361e7cf\n2026/11/29 15:52:04 · 85 ms · 0 页\n\n发布检查未通过：页面不存在或不可读: 选页 concepts/llm-wiki.md 不存在或无法读取。；页面不存在或不可读: 选页 entities/snapshot.md 不存在或无法读取。\n\n下载 JSON\n成功\nbld-ui-seed\n2026/11/29 15:51:20 · 615 ms · 3 页\n下载 JSON"
+  },
+  "spaceState": {
+    "currentSnapshotId": "snap-f84fb5159711ad321ab4",
+    "switchedAt": "2026-11-29T08:03:29.928Z",
+    "snapshotCount": 2,
+    "latestBuild": {
+      "buildId": "bld-597b4d5b-9b4c-4ccb-895b-461bb77c02b3",
+      "snapshotId": "snap-f84fb5159711ad321ab4",
+      "error": null,
+      "finishedAt": "2026-11-29T07:54:50.355Z"
+    }
+  },
+  "screenshot": "D:\\code\\otherProjects\\KarpathyWiki\\docs\\evidence\\publishing-3.1\\rollback-ui.png"
+}

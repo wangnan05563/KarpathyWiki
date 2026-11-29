@@ -30,7 +30,7 @@
 | T06758 页面树选页 UI | 勾选、搜索、页数/字数/体积实时统计、私密禁选 | `GET /api/publish/pages`；`Publish.vue` 选页面板；截图 |
 | T06759 实时预览 | 快照 iframe、桌面/375 切换、按 manifest slug 选页 | `GET /preview`；`Publish.vue` 预览面板；`publish-workbench-preview.png` |
 | T06760 快照历史 | 列表、manifest、diff、回执 | `routes.ts` snapshots/diff/receipts；`Publish.vue` 快照页 |
-| T06761 回滚 UI | 回滚按钮 + 二次确认；`current` 指针切换；URL 不变 | `routes.ts:POST /rollback`；`Publish.vue` |
+| T06761 回滚 UI | 回滚按钮 + 二次确认；`current` 指针切换；URL 不变 | `routes.ts:POST /rollback`；`Publish.vue`；`rollback-ui.json`（实测 current 切换） |
 | T06762 发布触发 | SSE progress/done/error；warning 确认；错误展示 | `routes.ts:POST /snapshots`；`Publish.vue` EventSource |
 | T06763 只读站点路由 | `/p/:slug/` 与 `/wiki/p/:slug/`；静态文件、路径穿越防护 | `public.ts`；`publish-routes.test.ts`；`middleware/auth.ts` 放行 |
 | T06764 基础 Token | HMAC `v1.<payload>.<sig>`；摘要落盘；Cookie HttpOnly；撤销/过期 | `token.ts`；`publish.test.ts` Token 测试；路由 401→redeem→200 |
