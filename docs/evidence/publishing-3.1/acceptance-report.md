@@ -104,6 +104,8 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 | PUB-S4 SEO/分享元数据 | **部分** | 已有唯一 title/description、OG/Twitter、JSON-LD、robots、unlisted noindex；缺 `sitemap.xml`。建议构建时为 public 页面生成 sitemap 并在 robots 中声明。 |
 | NFR-01 增量构建 | **部分** | 现有同 inputHash 直接复用快照；未实现“内容小改后 <15s”的增量渲染。建议按页面 hash 缓存 HTML，复用未变页面的渲染结果。 |
 
+以上 Should 缺口已统一登记到派生任务 `T06810`（Publishing 3.1 Should 项与增量构建补齐），不阻塞本期 Must 交付。
+
 ## 5. 复现命令
 
 ```powershell
