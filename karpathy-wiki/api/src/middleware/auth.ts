@@ -90,7 +90,11 @@ export function setupAuthMiddleware(app: FastifyInstance, config: AuthMiddleware
 function isPublicPath(url: string, publicPaths: string[]): boolean {
   // 取 pathname 部分（去除 query）
   const pathname = url.split('?')[0];
-  return publicPaths.includes(pathname);
+  if (publicPaths.includes(pathname)) return true;
+  // 四期发布站点：/p 与 /wiki/p 是独立只读公开路由（Unlisted 仍由页面级 Token Cookie 保护）。
+  // 公开前缀只放行站点本身，/api/publish 工作台接口不在此列。
+  return pathname === '/p' || pathname.startsWith('/p/')
+    || pathname === '/wiki/p' || pathname.startsWith('/wiki/p/');
 }
 
 // 从请求头提取 token

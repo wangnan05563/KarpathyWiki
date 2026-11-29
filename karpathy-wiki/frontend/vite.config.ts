@@ -46,6 +46,12 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/wiki/, ''),
       },
+      // 公开只读站点：生产由 Fastify 直接托管；开发模式同样转发，避免 /wiki/p/... 被 SPA 吞掉。
+      '/wiki/p': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/wiki/, ''),
+      },
     },
   },
   build: {

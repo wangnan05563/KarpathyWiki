@@ -18,7 +18,8 @@ export type ViewName =
   | 'help'
   | 'users'
   | 'skill'
-  | 'dataclean';
+  | 'dataclean'
+  | 'publish';
 
 export type MenuGroupKey = 'knowledge' | 'produce' | 'ops' | 'system';
 
@@ -56,9 +57,10 @@ export const menuItems: MenuItem[] = [
   { key: 'browse', icon: 'browse', label: '知识浏览', permission: 'browse', group: 'knowledge' },
   { key: 'query', icon: 'query', label: '知识问答', permission: 'query', group: 'knowledge' },
   { key: 'graph', icon: 'graph', label: '知识图谱', permission: 'graph', group: 'knowledge' },
-  // 生产组：投递资料 / 编译进度
+  // 生产组：投递资料 / 编译进度 / 发布工作台
   { key: 'ingest', icon: 'ingest', label: '投递资料', permission: 'ingest', group: 'produce' },
   { key: 'progress', icon: 'progress', label: '编译进度', permission: 'progress', group: 'produce' },
+  { key: 'publish', icon: 'globe', label: '发布工作台', permission: 'publish', group: 'produce' },
   // 运维组：体检中心 / 缓存与日志清理 / 页面质量清洗（清理类相邻）
   // T02470 S5：原名「系统清理」与「数据清洗」职责不可辨（两页共用 cleanup 权限、名称近似），
   // 改成说清删的是什么的「缓存与日志清理」；菜单名 = 页标题 = 帮助文档条目名。

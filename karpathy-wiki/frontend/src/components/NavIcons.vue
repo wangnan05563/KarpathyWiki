@@ -95,6 +95,14 @@ defineProps<{
       <path d="M16 8 L20 4 M20 4 L17 4 M20 4 L20 7" stroke-width="1.6" />
     </template>
 
+    <!-- 发布工作台：地球 + 向上发布箭头 -->
+    <template v-else-if="name === 'globe'">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12 L21 12" />
+      <path d="M12 3 a14 14 0 0 1 0 18 a14 14 0 0 1 0-18" />
+      <path d="M18 15 L18 9 M15 12 L18 9 L21 12" stroke-width="1.6" />
+    </template>
+
     <!-- 缓存与日志清理（原「系统清理」，T02470 S5 改名）：扫帚 -->
     <template v-else-if="name === 'cleanup'">
       <path d="M14 3 L18 7 L13 12 L9 8 Z" />

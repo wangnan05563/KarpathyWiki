@@ -23,7 +23,9 @@ export type AuthPermission =
   // 用户管理是独立的权限点，不对应菜单 key
   | 'users'
   // 技能导入管理：管理员专属，与 config/cleanup 同级
-  | 'skill';
+  | 'skill'
+  // 发布工作台：管理员/普通用户可进入；游客仍只能读公开站点
+  | 'publish';
 
 // 用户记录（持久化到 users.json）
 // passwordHash + salt 用于 PBKDF2 验证；password 字段不存储

@@ -1056,7 +1056,9 @@ export type AuthPermission =
   | 'help'
   | 'about'
   | 'users'
-  | 'skill';
+  | 'skill'
+  // 发布工作台（四期 Publishing）
+  | 'publish';
 
 // 登录请求体
 export interface LoginRequest {

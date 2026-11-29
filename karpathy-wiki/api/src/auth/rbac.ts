@@ -25,10 +25,11 @@ const ROLE_PERMISSIONS: Readonly<Record<AuthRole, Readonly<AuthPermission[]>>> =
     'about',
     'users',
     'skill',
+    'publish',
   ],
   // 普通用户：仪表盘 + 知识浏览、知识图谱查看、知识库问答 + 公共辅助页
   // 需求：仪表盘开放给所有用户（含普通用户）
-  user: ['dashboard', 'browse', 'query', 'graph', 'help', 'about'],
+  user: ['dashboard', 'browse', 'query', 'graph', 'help', 'about', 'publish'],
   // 游客：与普通用户相同（仪表盘 + 核心四菜单 + 公共辅助页）
   // 需求：仪表盘开放给所有用户（含游客）
   guest: ['dashboard', 'browse', 'query', 'graph', 'help', 'about'],
@@ -81,6 +82,7 @@ export function listPermissions(): AuthPermission[] {
     'about',
     'users',
     'skill',
+    'publish',
   ];
 }
 

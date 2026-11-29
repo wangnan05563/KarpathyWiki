@@ -20,6 +20,7 @@ import Register from './views/Register.vue';
 import Users from './views/Users.vue';
 import Skill from './views/Skill.vue';
 import DataClean from './views/DataClean.vue';
+import Publish from './views/Publish.vue';
 import { useCompileStore } from './stores/compile';
 import { useAuthStore } from './stores/auth';
 import { usePermission } from './composables/usePermission';
@@ -357,6 +358,7 @@ onBeforeUnmount(() => {
       <Dashboard v-if="currentView === 'dashboard'" @navigate="handleNavigate" />
       <Ingest v-else-if="currentView === 'ingest'" @start="go('progress')" />
       <Progress v-else-if="currentView === 'progress'" @restart="go('ingest')" />
+      <Publish v-else-if="currentView === 'publish'" />
       <Browse v-else-if="currentView === 'browse'" />
       <Query v-else-if="currentView === 'query'" />
       <Graph v-else-if="currentView === 'graph'" />
@@ -508,8 +510,8 @@ onBeforeUnmount(() => {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.5px;
-  color: var(--text-soft);
-  opacity: 0.55;
+  color: #5f6368;
+  opacity: 1;
   padding: 10px 12px 2px;
   user-select: none;
 }
@@ -671,9 +673,9 @@ onBeforeUnmount(() => {
 }
 
 .nav-user-role.role-admin {
-  background: var(--accent-magenta-a20);
-  color: var(--neon-magenta);
-  border: 1px solid var(--pink-readable);
+  background: #f9e4d5;
+  color: #a4161a;
+  border: 1px solid #a4161a;
 }
 
 .nav-user-role.role-user {

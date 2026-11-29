@@ -70,6 +70,11 @@ import { registerPodcastRoute } from './routes/podcast.js';
 import { registerMediaRoute } from './routes/media.js';
 // Edge TTS 朗读路由：微软神经网络语音合成（免费、无 API Key）
 import { registerTtsRoute } from './routes/tts.js';
+// 四期 Publishing：Space 工作台 API + 只读公开站点（/p、/wiki/p）
+import { PublishStore } from './publish/store.js';
+import { ShareTokenService } from './publish/token.js';
+import { registerPublishRoutes } from './publish/routes.js';
+import { registerPublicRoutes } from './publish/public.js';
 import { initAuthModule, registerAuthRoute } from './routes/auth.js';
 import { createIsolationGuards } from './middleware/auth.js';
 import { shutdownToolRegistry } from './tools/registry.js';
@@ -558,6 +563,20 @@ export async function buildApp(): Promise<BuiltApp> {
 
   // 运行时数据根目录（与 vault 同级：data/），会话与记忆持久化到此
   const dataDir = getDataDir();
+  // 四期发布工作台：空间元数据、快照与 Token 均落在 data/publish，页面正文仍只读 vault。
+  const publishStore = new PublishStore(dataDir);
+  await publishStore.ensure();
+  const publishTokens = new ShareTokenService(publishStore);
+  await publishTokens.init();
+  registerPublishRoutes(app, {
+    vault,
+    store: publishStore,
+    tokens: publishTokens,
+    authEnabled: config.auth?.enabled ?? false,
+    requireAuth: isolationGuards.requireAuth,
+  });
+  // 公开路由必须先于 SPA 通配注册，否则 /wiki/p/* 会被 SPA 静态兜底成 index.html。
+  registerPublicRoutes(app, publishStore, publishTokens);
   // 线程隔离的本地会话 / 记忆存储引擎
   // persist 由 sessionPersistence.threadsPersist 控制（默认 false：服务端不落盘会话，前端以 history 兜底连续性）
   const threadsPersist = config.sessionPersistence?.threadsPersist ?? false;
