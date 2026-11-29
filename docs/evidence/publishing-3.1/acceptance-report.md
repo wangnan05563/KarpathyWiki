@@ -14,7 +14,7 @@
 | 后端接入 | `api/src/index.ts`、`api/src/middleware/auth.ts`、`api/src/auth/{types,rbac}.ts` |
 | 工作台 UI | `frontend/src/views/Publish.vue`，接入 `App.vue`、`config/menu.ts`、`components/NavIcons.vue`、`types.ts`、`vite.config.ts` |
 | 自动化测试 | `api/test/publish.test.ts`、`publish-routes.test.ts`、`publish-perf.test.ts` |
-| 设计文档 | `karpathy-wiki/docs/design/Publishing-3.1-数据模型与Manifest设计.md` |
+| 设计文档 | `docs/design/publishing-3-1-data-model-and-manifest.md` |
 | 验证脚本 | `api/scripts/publish-perf.ts`、`publish-ui-smoke.ts`、`publish-spa-smoke.mjs`、`publish-cdp-audit.mjs` |
 
 ## 2. 自动化结果

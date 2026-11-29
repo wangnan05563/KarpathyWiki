@@ -9,7 +9,7 @@
 | 任务 | 交付 | 代码 / 证据 |
 | --- | --- | --- |
 | T06810 Should 补齐 | Git 导出、批量/评论/AI 确认/通知、OTP、sitemap、增量构建 | `api/src/publish/{git-export,token,routes,builder}.ts`、`Publish.vue`；`publish.test.ts` 14/14、`publish-routes.test.ts` 3/3、`publish-perf.test.ts`；`publish-should-*.png`、`test-report-3.2.txt`、`perf-3.2.txt` |
-| T06739 Space 数据模型 | Space、Allowlist、可见性、导航、审阅/Tokens/快照目录 | `api/src/publish/types.ts`、`store.ts`；`docs/design/Publishing-3.1-数据模型与Manifest设计.md`（ER + DDL） |
+| T06739 Space 数据模型 | Space、Allowlist、可见性、导航、审阅/Tokens/快照目录 | `api/src/publish/types.ts`、`store.ts`；`docs/design/publishing-3-1-data-model-and-manifest.md`（ER + DDL） |
 | T06740 空间 CRUD | `GET/POST /spaces`、`GET/PATCH/DELETE /spaces/:id`；软删除保留目录 | `routes.ts:55-102`；`publish-routes.test.ts`；`publish.test.ts` |
 | T06741 可见性优先级 | `private > unlisted > public`；space 可降级页面；private 禁选 | `visibility.ts`；`publish.test.ts` 「私密页优先级最高」 |
 | T06742 角色与权限 | Admin/Owner/Reviewer 映射；Reviewer 仅审授权空间 | `auth.ts`；`rbac.ts`/`types.ts` 增加 `publish`；`publish.test.ts` Reviewer 测试 |
