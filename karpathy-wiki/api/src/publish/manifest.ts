@@ -3,7 +3,7 @@ import path from 'node:path';
 import { canonicalJson, sha256Tagged } from './canonical.js';
 import type { CheckReport, ManifestFile, PublishManifest, SpaceRecord } from './types.js';
 
-export const COMPILER_VERSION = '3.1.0';
+export const COMPILER_VERSION = '3.2.0';
 
 export function compilerConfigHash(): string {
   return sha256Tagged(canonicalJson({
@@ -27,6 +27,7 @@ export async function buildManifest(input: {
   space: SpaceRecord;
   snapshotId: string;
   inputHash: string;
+  navigationHash: string;
   pages: Array<{ path: string; title: string; slug: string; hash: string; visibility: 'public' | 'unlisted' | 'private'; bytes: number; words: number }>;
   checkReport: CheckReport;
   siteDir: string;
@@ -40,6 +41,7 @@ export async function buildManifest(input: {
     inputHash: input.inputHash,
     compiler: { name: 'karpathy-publish', version: COMPILER_VERSION, configHash: compilerConfigHash() },
     source: { selectedContentHash: selectedContentHash(input.pages), pageCount: input.pages.length },
+    navigationHash: input.navigationHash,
     pages: input.pages
       .map((p) => ({ path: p.path, slug: p.slug, title: p.title, hash: p.hash, visibility: p.visibility, bytes: p.bytes, words: p.words }))
       .sort((a, b) => a.path.localeCompare(b.path)),
@@ -77,7 +79,7 @@ async function listFiles(root: string): Promise<ManifestFile[]> {
       files[index] = { path: rel, hash: sha256Tagged(bytes), bytes: bytes.byteLength };
     }
   };
-  await Promise.all(Array.from({ length: Math.min(16, relativePaths.length || 1) }, worker));
+  await Promise.all(Array.from({ length: Math.min(32, relativePaths.length || 1) }, worker));
   return files;
 }
 

@@ -11,6 +11,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -69,11 +70,10 @@ export function registerPublicRoutes(
         token = String((request.body as { token?: unknown }).token ?? '');
       }
       if (!token) return reply.code(400).send({ error: '缺少 token' });
-      const record = await tokens.verify(space.id, token);
-      if (!record) return reply.code(401).send({ error: 'Token 无效、已过期或已撤销' });
-      await tokens.touch(space.id, record);
-      const maxAge = Math.max(1, Math.floor((Date.parse(record.expiresAt) - Date.now()) / 1000));
-      reply.header('Set-Cookie', `publish_${space.slug}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=${base}/${space.slug}/; Max-Age=${maxAge}`);
+      const record = await tokens.redeem(space.id, token);
+      if (!record) return reply.code(401).send({ error: 'Token 无效、已过期、已撤销或使用次数已耗尽' });
+      const session = await tokens.createSession(space.id);
+      reply.header('Set-Cookie', `publish_session_${space.slug}=${encodeURIComponent(session.token)}; HttpOnly; SameSite=Lax; Path=${base}/${space.slug}/; Max-Age=${Math.max(1, Math.floor((Date.parse(session.expiresAt) - Date.now()) / 1000))}`);
       reply.header('Cache-Control', 'no-store');
       return reply.redirect(`${base}/${space.slug}/`, 303);
     });
@@ -138,17 +138,28 @@ async function servePublic(
 async function hasToken(request: FastifyRequest, space: SpaceRecord, tokens: ShareTokenService): Promise<boolean> {
   const header = request.headers['x-publish-token'];
   const headerToken = Array.isArray(header) ? header[0] : header;
-  if (headerToken && await tokens.verify(space.id, headerToken)) return true;
+  if (headerToken && await tokens.redeem(space.id, headerToken)) return true;
   const cookie = request.headers.cookie;
   if (!cookie) return false;
-  const name = `publish_${space.slug}`;
-  const match = new RegExp(`(?:^|;\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=([^;]+)`).exec(cookie);
-  if (!match) return false;
+  const sessionValue = readCookie(cookie, `publish_session_${space.slug}`);
+  if (sessionValue) {
+    try {
+      if (await tokens.verifySession(space.id, decodeURIComponent(sessionValue))) return true;
+    } catch { /* fall through to legacy cookie */ }
+  }
+  // 兼容旧版 `publish_<slug>` 原始 Token Cookie；新兑换一律签发 session Cookie。
+  const legacy = readCookie(cookie, `publish_${space.slug}`);
+  if (!legacy) return false;
   try {
-    return Boolean(await tokens.verify(space.id, decodeURIComponent(match[1])));
+    return Boolean(await tokens.verify(space.id, decodeURIComponent(legacy)));
   } catch {
     return false;
   }
+}
+
+function readCookie(cookie: string, name: string): string | undefined {
+  const match = new RegExp(`(?:^|;\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=([^;]+)`).exec(cookie);
+  return match?.[1];
 }
 
 function parseFormToken(body: string): string | undefined {

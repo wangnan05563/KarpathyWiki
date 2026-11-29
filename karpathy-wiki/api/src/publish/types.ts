@@ -21,10 +21,20 @@ export interface SpaceRecord {
   ownerName: string;
   /** 允许审阅的成员 id；admin 不受此列表限制。 */
   reviewerIds: string[];
+  /** 公开站点绝对根地址，例如 https://wiki.example.com；用于 sitemap 绝对 URL。 */
+  baseUrl?: string;
   createdAt: string;
   updatedAt: string;
   /** 软删除时间；目录保留用于审计。 */
   deletedAt?: string;
+}
+
+export interface ReviewComment {
+  id: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
 }
 
 export interface ReviewRecord {
@@ -39,6 +49,14 @@ export interface ReviewRecord {
   reviewerName?: string;
   decidedAt?: string;
   comment?: string;
+  /** 提交时页面是否声明 ai_generated，用于工作台逐条确认。 */
+  aiGenerated?: boolean;
+  /** 已人工确认的 AI 标记内容 hash；内容变更后自动失效。 */
+  aiConfirmedHash?: string;
+  aiConfirmedBy?: string;
+  aiConfirmedByName?: string;
+  aiConfirmedAt?: string;
+  comments?: ReviewComment[];
 }
 
 export interface ReviewStoreFile {
@@ -91,6 +109,7 @@ export interface PublishManifest {
   inputHash: string;
   compiler: { name: string; version: string; configHash: string };
   source: { selectedContentHash: string; pageCount: number };
+  navigationHash?: string;
   pages: ManifestPage[];
   checks: Array<{ id: string; status: CheckLevel; count: number }>;
   files: ManifestFile[];
@@ -121,6 +140,7 @@ export interface BuildReceipt {
   sizeBytes: number;
   warningConfirmed: boolean;
   externalChecks: CheckItem[];
+  incremental?: { rendered: number; reused: number; total: number };
   log: string[];
   error?: string;
 }
@@ -142,12 +162,47 @@ export interface ShareTokenRecord {
   revokedAt?: string;
   createdBy: string;
   createdByName: string;
+  /** 0/undefined 表示不限次数；1 表示一次性口令。 */
+  maxUses?: number;
+  usedCount: number;
+  usedAt?: string;
   lastUsedAt?: string;
 }
 
 export interface ShareTokenStoreFile {
   schemaVersion: 1;
   records: ShareTokenRecord[];
+}
+
+export type PublishNotificationType = 'review-submitted' | 'review-decided' | 'review-comment' | 'ai-confirmed';
+
+export interface PublishNotification {
+  id: string;
+  spaceId: string;
+  type: PublishNotificationType;
+  recipientId: string;
+  actorId: string;
+  actorName: string;
+  reviewId?: string;
+  path?: string;
+  message: string;
+  createdAt: string;
+  readAt?: string;
+}
+
+export interface PublishNotificationStoreFile {
+  schemaVersion: 1;
+  records: PublishNotification[];
+}
+
+export interface GitExportResult {
+  repoPath: string;
+  branch: string;
+  commit: string;
+  snapshotId: string;
+  fileCount: number;
+  message: string;
+  reused: boolean;
 }
 
 export interface PublishActor {

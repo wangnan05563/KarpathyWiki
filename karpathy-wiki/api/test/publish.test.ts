@@ -142,6 +142,55 @@ describe('四期 Publishing · 发布快照核心', () => {
     expect(await tokens.verify(space.id, issued.token)).toBeNull();
   });
 
+  it('一次性 Token 只能兑换一次，使用次数原子扣减', async () => {
+    const store = new PublishStore(mkdtempSync(path.join(tmpdir(), 'wiki-publish-data-')));
+    await store.ensure();
+    const space = await store.createSpace({ name: 'OTP 空间', slug: 'otp-test', visibility: 'unlisted', pageAllowlist: [] }, actor);
+    const tokens = new ShareTokenService(store);
+    await tokens.init();
+    const issued = await tokens.create(space.id, actor, 30, 1);
+    expect(issued.record.maxUses).toBe(1);
+    expect(await tokens.verify(space.id, issued.token)).toBeTruthy();
+    expect(await tokens.redeem(space.id, issued.token)).toBeTruthy();
+    expect(await tokens.redeem(space.id, issued.token)).toBeNull();
+    expect(await tokens.verify(space.id, issued.token)).toBeNull();
+    const view = (await tokens.list(space.id))[0];
+    expect(view.usedCount).toBe(1);
+    expect(view.exhausted).toBe(true);
+    expect(view.active).toBe(false);
+  });
+
+  it('AI 标记需要按当前内容 hash 逐条确认', async () => {
+    const page = '---\ntitle: AI 页\nsummary: AI 生成\nai_generated: true\n---\n\n# AI 页\n\n正文。\n';
+    const { vault } = makeVault({ 'entities/ai.md': page });
+    const store = new PublishStore(mkdtempSync(path.join(tmpdir(), 'wiki-publish-data-')));
+    await store.ensure();
+    const space = await store.createSpace({ name: 'AI 空间', slug: 'ai-test', visibility: 'public', pageAllowlist: ['entities/ai.md'], strictReview: false }, actor);
+    const { loadCheckPages } = await import('../src/publish/checks.js');
+    const pages = await loadCheckPages(vault, space);
+    const record = review('entities/ai.md', page);
+    const pending = await runChecks({ vault, space, pages, reviews: [record] });
+    expect(pending.items.find((i) => i.id === 'ai-unreviewed')?.level).toBe('warn');
+    const confirmed = { ...record, aiConfirmedHash: record.contentHash };
+    const done = await runChecks({ vault, space, pages, reviews: [confirmed] });
+    expect(done.items.some((i) => i.id === 'ai-ok')).toBe(true);
+  });
+
+  it('public 空间生成 sitemap 与 robots，unlisted 不暴露 URL', async () => {
+    const page = '---\ntitle: SEO 页\nsummary: 摘要\n---\n\n# SEO 页\n\n正文。\n';
+    const { vault } = makeVault({ 'entities/seo.md': page });
+    const store = new PublishStore(mkdtempSync(path.join(tmpdir(), 'wiki-publish-data-')));
+    await store.ensure();
+    const space = await store.createSpace({ name: 'SEO 空间', slug: 'seo-test', visibility: 'public', pageAllowlist: ['entities/seo.md'], strictReview: false, baseUrl: 'https://wiki.example.com' }, actor);
+    const result = await buildSnapshot(vault, store, { space, actor, confirmWarnings: true });
+    const site = path.join(store.snapshotDir(space.id, result.snapshotId), 'site');
+    const sitemap = readFileSync(path.join(site, 'sitemap.xml'), 'utf8');
+    expect(sitemap).toContain('https://wiki.example.com/p/seo-test/pages/seo.html');
+    expect(sitemap).toContain('https://wiki.example.com/p/seo-test/');
+    expect(readFileSync(path.join(site, 'robots.txt'), 'utf8')).toContain('Sitemap: https://wiki.example.com/p/seo-test/sitemap.xml');
+    expect(result.manifest.files.some((f) => f.path === 'sitemap.xml')).toBe(true);
+  });
+
   it('SSRF 守卫拒绝 localhost、回环和元数据地址', async () => {
     const guard = new SsrfGuard();
     await expect(guard.assertSafeUrl('http://localhost/')).rejects.toBeInstanceOf(PublishError);

@@ -6,9 +6,11 @@ import { actorFromSession, assertCanBuild, assertCanManageSpace, assertCanReview
 import { buildSnapshot } from './builder.js';
 import { loadCheckPages, runChecks } from './checks.js';
 import { normalizeMarkdown, sha256Tagged } from './canonical.js';
+import { tryParsePage } from '../utils/frontmatter.js';
+import { exportSnapshotToGit } from './git-export.js';
 import { PublishError, PublishStore } from './store.js';
 import { ShareTokenService } from './token.js';
-import type { CheckItem, PublishManifest, ReviewRecord, SpaceRecord } from './types.js';
+import type { CheckItem, PublishManifest, PublishNotification, ReviewComment, ReviewRecord, SpaceRecord } from './types.js';
 
 export interface PublishRoutesDeps {
   vault: VaultService;
@@ -62,7 +64,7 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
   app.post('/api/publish/spaces', pre, async (request, reply) => {
     const actor = actorOf(request);
     if (actor.role === 'reader') throw new PublishError(403, '游客不能创建发布空间');
-    const body = (request.body ?? {}) as { name?: string; slug?: string; visibility?: string; theme?: string; pageAllowlist?: string[]; strictReview?: boolean };
+    const body = (request.body ?? {}) as { name?: string; slug?: string; visibility?: string; theme?: string; pageAllowlist?: string[]; strictReview?: boolean; baseUrl?: string; reviewerIds?: string[] };
     const space = await store.createSpace({
       name: body.name ?? '',
       slug: body.slug ?? '',
@@ -70,6 +72,8 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
       theme: body.theme as SpaceRecord['theme'] | undefined,
       pageAllowlist: body.pageAllowlist,
       strictReview: body.strictReview ?? false,
+      reviewerIds: body.reviewerIds,
+      baseUrl: body.baseUrl,
     }, actor);
     return reply.code(201).send(await withState(store, space));
   });
@@ -87,7 +91,7 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
     assertCanManageSpace(space, actorOf(request));
     const body = (request.body ?? {}) as {
       name?: string; slug?: string; visibility?: string; theme?: string;
-      pageAllowlist?: string[]; strictReview?: boolean; reviewerIds?: string[];
+      pageAllowlist?: string[]; strictReview?: boolean; reviewerIds?: string[]; baseUrl?: string;
     };
     const updated = await store.updateSpace(id, body as never, actorOf(request));
     return reply.send(await withState(store, updated, true));
@@ -136,6 +140,7 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
       if (!space.pageAllowlist.includes(pagePath)) throw new PublishError(400, `页面不在 allowlist: ${pagePath}`);
       const raw = normalizeMarkdown(await vault.readFile(pagePath));
       const hash = sha256Tagged(raw);
+      const parsed = tryParsePage(raw);
       const existing = file.records.find((r) => r.path === pagePath);
       const record: ReviewRecord = {
         id: existing?.id ?? crypto.randomUUID(),
@@ -145,12 +150,15 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
         submittedBy: actor.id,
         submittedByName: actor.name,
         submittedAt: new Date().toISOString(),
+        aiGenerated: parsed.ok && parsed.data.ai_generated === true,
+        comments: existing?.comments ?? [],
       };
       const idx = file.records.findIndex((r) => r.path === pagePath);
       if (idx >= 0) file.records[idx] = record;
       else file.records.push(record);
     }
     await store.writeReviews(id, file);
+    await notifyReviewers(store, space, actor, file.records.filter((r) => targets.includes(r.path)), 'review-submitted');
     await store.audit('review.submit', id, actor, { paths: targets });
     return reply.send({ records: file.records });
   });
@@ -173,6 +181,85 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
     record.comment = String(body.comment ?? '').slice(0, 2000);
     await store.writeReviews(id, file);
     await store.audit('review.decide', id, actor, { reviewId, status: body.status });
+    return reply.send({ record });
+  });
+
+  app.post('/api/publish/spaces/:id/reviews/batch', pre, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '');
+    const space = await store.getRequiredSpace(id);
+    assertCanReview(space, actorOf(request));
+    const actor = actorOf(request);
+    const body = (request.body ?? {}) as { ids?: string[]; status?: string; comment?: string };
+    if (body.status !== 'approved' && body.status !== 'rejected') throw new PublishError(400, 'status 必须为 approved/rejected');
+    const ids = [...new Set((body.ids ?? []).map(String).filter(Boolean))];
+    if (!ids.length) throw new PublishError(400, '缺少审阅记录 id');
+    const comment = String(body.comment ?? '').trim().slice(0, 2000);
+    const file = await store.readReviews(id);
+    const updated: ReviewRecord[] = [];
+    for (const reviewId of ids) {
+      const record = file.records.find((r) => r.id === reviewId);
+      if (!record) continue;
+      record.status = body.status;
+      record.reviewerId = actor.id;
+      record.reviewerName = actor.name;
+      record.decidedAt = new Date().toISOString();
+      if (comment) {
+        record.comment = comment;
+        record.comments = [...(record.comments ?? []), makeComment(actor, comment)];
+      }
+      updated.push(record);
+    }
+    if (!updated.length) throw new PublishError(404, '审阅记录不存在');
+    await store.writeReviews(id, file);
+    await notifySubmitters(store, space, actor, updated, 'review-decided');
+    await store.audit('review.batch-decide', id, actor, { reviewIds: updated.map((r) => r.id), status: body.status });
+    return reply.send({ records: file.records, updated: updated.map((r) => r.id) });
+  });
+
+  app.post('/api/publish/spaces/:id/reviews/:reviewId/comments', pre, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '');
+    const reviewId = String((request.params as { reviewId?: string }).reviewId ?? '');
+    const space = await store.getRequiredSpace(id);
+    assertCanReview(space, actorOf(request));
+    const actor = actorOf(request);
+    const body = String((request.body as { body?: unknown } | null)?.body ?? '').trim();
+    if (!body) throw new PublishError(400, '评论不能为空');
+    if (body.length > 2000) throw new PublishError(400, '评论最多 2000 个字符');
+    const file = await store.readReviews(id);
+    const record = file.records.find((r) => r.id === reviewId);
+    if (!record) throw new PublishError(404, '审阅记录不存在');
+    const comment = makeComment(actor, body);
+    record.comments = [...(record.comments ?? []), comment];
+    await store.writeReviews(id, file);
+    await notifyReviewCounterpart(store, space, actor, record, 'review-comment', `评论：${body.slice(0, 80)}`);
+    await store.audit('review.comment', id, actor, { reviewId, commentId: comment.id });
+    return reply.send({ record, comment });
+  });
+
+  app.post('/api/publish/spaces/:id/reviews/:reviewId/ai-confirm', pre, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '');
+    const reviewId = String((request.params as { reviewId?: string }).reviewId ?? '');
+    const space = await store.getRequiredSpace(id);
+    assertCanReview(space, actorOf(request));
+    const actor = actorOf(request);
+    const body = (request.body ?? {}) as { confirmed?: boolean };
+    const file = await store.readReviews(id);
+    const record = file.records.find((r) => r.id === reviewId);
+    if (!record) throw new PublishError(404, '审阅记录不存在');
+    if (body.confirmed === false) {
+      record.aiConfirmedHash = undefined;
+      record.aiConfirmedBy = undefined;
+      record.aiConfirmedByName = undefined;
+      record.aiConfirmedAt = undefined;
+    } else {
+      record.aiConfirmedHash = record.contentHash;
+      record.aiConfirmedBy = actor.id;
+      record.aiConfirmedByName = actor.name;
+      record.aiConfirmedAt = new Date().toISOString();
+    }
+    await store.writeReviews(id, file);
+    await notifyReviewCounterpart(store, space, actor, record, 'ai-confirmed', `AI 标记${body.confirmed === false ? '取消确认' : '已确认'}：${record.path}`);
+    await store.audit('review.ai-confirm', id, actor, { reviewId, confirmed: body.confirmed !== false });
     return reply.send({ record });
   });
 
@@ -241,6 +328,37 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
     return reply;
   });
 
+  app.get('/api/publish/spaces/:id/notifications', pre, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '');
+    const space = await store.getRequiredSpace(id);
+    assertCanBuild(space, actorOf(request));
+    const actor = actorOf(request);
+    const file = await store.readNotifications(id);
+    const visible = file.records.filter((n) => actor.role === 'admin' || n.recipientId === actor.id);
+    return reply.send({ notifications: visible.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)), unread: visible.filter((n) => !n.readAt).length });
+  });
+
+  app.post('/api/publish/spaces/:id/notifications/read', pre, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '');
+    const space = await store.getRequiredSpace(id);
+    assertCanBuild(space, actorOf(request));
+    const actor = actorOf(request);
+    const body = (request.body ?? {}) as { ids?: string[] };
+    const ids = new Set((body.ids ?? []).map(String).filter(Boolean));
+    const file = await store.readNotifications(id);
+    const now = new Date().toISOString();
+    let changed = 0;
+    for (const notification of file.records) {
+      if (notification.readAt) continue;
+      if (actor.role !== 'admin' && notification.recipientId !== actor.id) continue;
+      if (ids.size && !ids.has(notification.id)) continue;
+      notification.readAt = now;
+      changed += 1;
+    }
+    if (changed) await store.writeNotifications(id, file);
+    return reply.send({ changed });
+  });
+
   app.get('/api/publish/spaces/:id/snapshots', pre, async (request, reply) => {
     const id = String((request.params as { id?: string }).id ?? '');
     const space = await store.getRequiredSpace(id);
@@ -269,6 +387,21 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
     const other = await store.readManifest(id, against);
     if (!other) throw new PublishError(404, '对比快照不存在');
     return reply.send({ diff: diffManifests(other, manifest) });
+  });
+
+  app.post('/api/publish/spaces/:id/snapshots/:snapshotId/git-export', pre, async (request, reply) => {
+    const id = String((request.params as { id?: string }).id ?? '');
+    const snapshotId = String((request.params as { snapshotId?: string }).snapshotId ?? '');
+    const space = await store.getRequiredSpace(id);
+    const actor = actorOf(request);
+    assertCanBuild(space, actor);
+    const body = (request.body ?? {}) as { branch?: string; message?: string };
+    try {
+      const result = await exportSnapshotToGit(store, space, snapshotId, { actor, branch: body.branch, message: body.message });
+      return reply.code(201).send({ export: result });
+    } catch (err) {
+      return sendError(reply, err);
+    }
   });
 
   app.post('/api/publish/spaces/:id/rollback', pre, async (request, reply) => {
@@ -336,8 +469,8 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
     const space = await store.getRequiredSpace(id);
     const actor = actorOf(request);
     assertCanManageSpace(space, actor);
-    const body = (request.body ?? {}) as { ttlMinutes?: number };
-    const created = await tokens.create(id, actor, Number(body.ttlMinutes ?? 24 * 60));
+    const body = (request.body ?? {}) as { ttlMinutes?: number; maxUses?: number };
+    const created = await tokens.create(id, actor, Number(body.ttlMinutes ?? 24 * 60), Number(body.maxUses ?? 0));
     return reply.code(201).send(created);
   });
 
@@ -349,6 +482,69 @@ export function registerPublishRoutes(app: FastifyInstance, deps: PublishRoutesD
     assertCanManageSpace(space, actor);
     return reply.send({ token: await tokens.revoke(id, tokenId, actor) });
   });
+}
+
+function makeComment(actor: PublishActorLike, body: string): ReviewComment {
+  return {
+    id: crypto.randomUUID(),
+    authorId: actor.id,
+    authorName: actor.name,
+    body,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+type PublishActorLike = { id: string; name: string };
+
+async function appendNotifications(
+  store: PublishStore,
+  space: SpaceRecord,
+  actor: PublishActorLike,
+  recipients: string[],
+  type: PublishNotification['type'],
+  message: string,
+  review?: ReviewRecord,
+): Promise<void> {
+  const targets = [...new Set(recipients.map(String).filter((id) => id && id !== actor.id))];
+  if (!targets.length) return;
+  const file = await store.readNotifications(space.id);
+  for (const recipientId of targets) {
+    file.records.push({
+      id: crypto.randomUUID(),
+      spaceId: space.id,
+      type,
+      recipientId,
+      actorId: actor.id,
+      actorName: actor.name,
+      reviewId: review?.id,
+      path: review?.path,
+      message,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  file.records = file.records.slice(-500);
+  await store.writeNotifications(space.id, file);
+}
+
+async function notifyReviewers(store: PublishStore, space: SpaceRecord, actor: PublishActorLike, records: ReviewRecord[], type: PublishNotification['type']): Promise<void> {
+  const recipients = [...space.reviewerIds];
+  if (!recipients.length && space.ownerId !== actor.id) recipients.push(space.ownerId);
+  for (const record of records) {
+    await appendNotifications(store, space, actor, recipients, type, `待审阅：${record.path}`, record);
+  }
+}
+
+async function notifySubmitters(store: PublishStore, space: SpaceRecord, actor: PublishActorLike, records: ReviewRecord[], type: PublishNotification['type']): Promise<void> {
+  for (const record of records) {
+    await appendNotifications(store, space, actor, [record.submittedBy], type, `审阅结果：${record.path} → ${record.status}`, record);
+  }
+}
+
+async function notifyReviewCounterpart(store: PublishStore, space: SpaceRecord, actor: PublishActorLike, record: ReviewRecord, type: PublishNotification['type'], message: string): Promise<void> {
+  const recipients = actor.id === record.submittedBy
+    ? [...space.reviewerIds, space.ownerId]
+    : [record.submittedBy];
+  await appendNotifications(store, space, actor, recipients, type, message, record);
 }
 
 async function withState(store: PublishStore, space: SpaceRecord, includePeek = false): Promise<Record<string, unknown>> {

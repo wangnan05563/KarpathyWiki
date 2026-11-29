@@ -1,0 +1,54 @@
+{
+  "capturedAt": "2026-11-29T21:00:00+08:00",
+  "screenshots": [
+    "publish-should-review.png",
+    "publish-should-token.png"
+  ],
+  "screenshotNote": "publish-should-token.png 中的明文 Token 已打码，避免测试凭证外泄。",
+  "review": {
+    "action": "批量批准 1 条",
+    "notice": "已批量批准。",
+    "record": {
+      "path": "concepts/llm-wiki.md",
+      "status": "approved",
+      "comments": [
+        "本地管理员 请补充来源链接。 2026/11/29 20:47:25",
+        "本地管理员 批量批准 2026/11/29 20:47:28"
+      ]
+    }
+  },
+  "token": {
+    "issued": {
+      "maxUses": 1,
+      "usedCount": 0,
+      "remainingUses": 1,
+      "active": true,
+      "idPrefix": "tok-75f39d66"
+    },
+    "legacy": {
+      "maxUses": null,
+      "usedCount": 0,
+      "idPrefix": "tok-2e0af9e1"
+    }
+  },
+  "git": {
+    "branch": "should-test",
+    "commit": "f5a2d170e5948637f4daf52ce29c0906ffdc4af4",
+    "message": "publish karpathy-notes [snapshot:snap-1d141581a639358e4a25]",
+    "snapshotId": "snap-1d141581a639358e4a25"
+  },
+  "spaces": [
+    {
+      "id": "sp-9404f8e8-b16a-4150-ab02-dc20fdf1af93",
+      "slug": "team-only",
+      "baseUrl": "",
+      "current": null
+    },
+    {
+      "id": "sp-92e88a96-8c2d-4c2e-bac3-5e9eb84eb714",
+      "slug": "karpathy-notes",
+      "baseUrl": "",
+      "current": "snap-1d141581a639358e4a25"
+    }
+  ]
+}

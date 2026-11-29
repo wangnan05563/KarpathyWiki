@@ -20,6 +20,7 @@ interface Space {
   ownerId: string;
   ownerName: string;
   reviewerIds: string[];
+  baseUrl?: string;
   state: SpaceState;
   snapshots?: Snapshot[];
   receipts?: BuildReceipt[];
@@ -28,9 +29,12 @@ interface PageItem { path: string; title?: string; name?: string; summary?: stri
 interface CheckItem { id: string; level: 'pass' | 'warn' | 'block'; title: string; message: string; pagePath?: string; fixHint?: string; deterministic: boolean; }
 interface CheckReport { status: 'pass' | 'warn' | 'block'; counts: { pass: number; warn: number; block: number }; items: CheckItem[]; generatedAt: string; }
 interface Snapshot { snapshotId: string; inputHash: string; pageCount: number; createdAt: string; manifestHash: string; isCurrent: boolean; }
-interface BuildReceipt { buildId: string; snapshotId: string; startedAt: string; finishedAt: string; durationMs: number; pageCount: number; sizeBytes: number; warningConfirmed: boolean; error?: string; log: string[]; externalChecks?: CheckItem[]; }
-interface ShareToken { id: string; createdAt: string; expiresAt: string; revokedAt?: string; active: boolean; createdByName: string; lastUsedAt?: string; }
-interface ReviewRecord { id: string; path: string; status: 'pending' | 'approved' | 'rejected'; contentHash: string; submittedAt: string; reviewerName?: string; comment?: string; }
+interface BuildReceipt { buildId: string; snapshotId: string; startedAt: string; finishedAt: string; durationMs: number; pageCount: number; sizeBytes: number; warningConfirmed: boolean; error?: string; log: string[]; externalChecks?: CheckItem[]; incremental?: { rendered: number; reused: number; total: number }; }
+interface ShareToken { id: string; createdAt: string; expiresAt: string; revokedAt?: string; active: boolean; exhausted: boolean; createdByName: string; maxUses?: number; usedCount: number; remainingUses: number | null; usedAt?: string; lastUsedAt?: string; }
+interface ReviewComment { id: string; authorName: string; body: string; createdAt: string; }
+interface ReviewRecord { id: string; path: string; status: 'pending' | 'approved' | 'rejected'; contentHash: string; submittedAt: string; reviewerName?: string; comment?: string; aiGenerated?: boolean; aiConfirmedHash?: string; aiConfirmedByName?: string; comments?: ReviewComment[]; }
+interface PublishNotification { id: string; type: string; message: string; createdAt: string; readAt?: string; path?: string; actorName: string; }
+interface GitExportResult { repoPath: string; branch: string; commit: string; snapshotId: string; fileCount: number; message: string; reused: boolean; }
 interface DiffResult { from: string; to: string; pagesAdded: string[]; pagesRemoved: string[]; pagesChanged: string[]; filesChanged: string[]; }
 
 const spaces = ref<Space[]>([]);
@@ -47,12 +51,18 @@ const draftVisibility = ref<Space['visibility']>('private');
 const draftTheme = ref<Space['theme']>('auto');
 const draftStrictReview = ref(false);
 const draftReviewers = ref('');
+const draftBaseUrl = ref('');
 const report = ref<CheckReport | null>(null);
 const externalLinks = ref(false);
 const reviews = ref<ReviewRecord[]>([]);
+const selectedReviewIds = ref<string[]>([]);
+const commentDrafts = ref<Record<string, string>>({});
+const notifications = ref<PublishNotification[]>([]);
+const notificationUnread = ref(0);
 const snapshots = ref<Snapshot[]>([]);
 const receipts = ref<BuildReceipt[]>([]);
 const tokens = ref<ShareToken[]>([]);
+const gitExports = ref<Record<string, GitExportResult>>({});
 const previewPage = ref('');
 const previewPages = ref<Array<{ slug: string; title: string; path: string }>>([]);
 const previewWidth = ref<'desktop' | 'mobile'>('desktop');
@@ -65,6 +75,7 @@ const showCreate = ref(false);
 const createForm = ref({ name: '', slug: '', visibility: 'private' as Space['visibility'], theme: 'auto' as Space['theme'], strictReview: false });
 const showDelete = ref(false);
 const tokenTtl = ref(1440);
+const tokenMaxUses = ref(1);
 const issuedToken = ref('');
 const issuedTokenExpiry = ref('');
 const showTokenPanel = ref(false);
@@ -154,6 +165,11 @@ async function selectSpace(id: string): Promise<void> {
     draftTheme.value = data.theme;
     draftStrictReview.value = data.strictReview;
     draftReviewers.value = data.reviewerIds.join(', ');
+    draftBaseUrl.value = data.baseUrl || '';
+    selectedReviewIds.value = [];
+    commentDrafts.value = {};
+    notifications.value = [];
+    notificationUnread.value = 0;
     report.value = null;
     diff.value = null;
     previewHtml.value = '';
@@ -163,7 +179,7 @@ async function selectSpace(id: string): Promise<void> {
     issuedTokenExpiry.value = '';
     snapshots.value = data.snapshots || [];
     receipts.value = data.receipts || [];
-    await Promise.all([loadPages(), loadReviews(), loadTokens()]);
+    await Promise.all([loadPages(), loadReviews(), loadTokens(), loadNotifications()]);
     if (data.state.currentSnapshotId) await loadPreview();
   } catch (e) {
     error.value = errorText(e);
@@ -186,6 +202,80 @@ async function loadTokens(): Promise<void> {
     const data = await api<{ tokens: ShareToken[] }>(`/spaces/${active.value.id}/share-tokens`);
     tokens.value = data.tokens;
   } catch { tokens.value = []; }
+}
+
+async function loadNotifications(): Promise<void> {
+  if (!active.value) return;
+  try {
+    const data = await api<{ notifications: PublishNotification[]; unread: number }>(`/spaces/${active.value.id}/notifications`);
+    notifications.value = data.notifications.slice(0, 8);
+    notificationUnread.value = data.unread;
+  } catch { notifications.value = []; notificationUnread.value = 0; }
+}
+
+async function markNotificationsRead(): Promise<void> {
+  if (!active.value) return;
+  try {
+    await api(`/spaces/${active.value.id}/notifications/read`, { method: 'POST', body: JSON.stringify({}) });
+    await loadNotifications();
+  } catch (e) { error.value = errorText(e); }
+}
+
+function toggleReviewSelection(id: string): void {
+  selectedReviewIds.value = selectedReviewIds.value.includes(id)
+    ? selectedReviewIds.value.filter((item) => item !== id)
+    : [...selectedReviewIds.value, id];
+}
+
+async function batchDecide(status: 'approved' | 'rejected'): Promise<void> {
+  if (!active.value || !selectedReviewIds.value.length) return;
+  if (!window.confirm(`确认批量${status === 'approved' ? '批准' : '退回'} ${selectedReviewIds.value.length} 条？`)) return;
+  busy.value = 'review-batch';
+  try {
+    await api(`/spaces/${active.value.id}/reviews/batch`, {
+      method: 'POST',
+      body: JSON.stringify({ ids: selectedReviewIds.value, status, comment: `批量${status === 'approved' ? '批准' : '退回'}` }),
+    });
+    selectedReviewIds.value = [];
+    await Promise.all([loadReviews(), loadNotifications()]);
+    notice.value = `已批量${status === 'approved' ? '批准' : '退回'}。`;
+  } catch (e) { error.value = errorText(e); } finally { busy.value = ''; }
+}
+
+async function addReviewComment(record: ReviewRecord): Promise<void> {
+  if (!active.value) return;
+  const body = (commentDrafts.value[record.id] || '').trim();
+  if (!body) return;
+  try {
+    await api(`/spaces/${active.value.id}/reviews/${record.id}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+    commentDrafts.value[record.id] = '';
+    await Promise.all([loadReviews(), loadNotifications()]);
+  } catch (e) { error.value = errorText(e); }
+}
+
+async function confirmAiMark(record: ReviewRecord, confirmed: boolean): Promise<void> {
+  if (!active.value) return;
+  try {
+    await api(`/spaces/${active.value.id}/reviews/${record.id}/ai-confirm`, { method: 'POST', body: JSON.stringify({ confirmed }) });
+    await Promise.all([loadReviews(), loadNotifications()]);
+    notice.value = confirmed ? 'AI 标记已确认；内容变更后需重新确认。' : '已取消 AI 标记确认。';
+  } catch (e) { error.value = errorText(e); }
+}
+
+async function exportGit(snapshot: Snapshot): Promise<void> {
+  if (!active.value) return;
+  const branch = window.prompt('导出到哪个 Git 分支？', 'publish');
+  if (!branch) return;
+  busy.value = `git-export-${snapshot.snapshotId}`;
+  error.value = '';
+  try {
+    const data = await api<{ export: GitExportResult }>(`/spaces/${active.value.id}/snapshots/${snapshot.snapshotId}/git-export`, {
+      method: 'POST',
+      body: JSON.stringify({ branch, message: `publish ${active.value.slug}` }),
+    });
+    gitExports.value[snapshot.snapshotId] = data.export;
+    notice.value = `Git 导出完成：${data.export.branch} @ ${data.export.commit.slice(0, 8)}`;
+  } catch (e) { error.value = errorText(e); } finally { busy.value = ''; }
 }
 
 async function refreshSpace(): Promise<void> {
@@ -230,6 +320,7 @@ async function saveSettings(): Promise<void> {
         theme: draftTheme.value,
         strictReview: draftStrictReview.value,
         reviewerIds,
+        baseUrl: draftBaseUrl.value,
       }),
     });
     await refreshSpace();
@@ -415,7 +506,7 @@ async function createToken(): Promise<void> {
   try {
     const data = await api<{ token: string; record: ShareToken }>(`/spaces/${active.value.id}/share-tokens`, {
       method: 'POST',
-      body: JSON.stringify({ ttlMinutes: tokenTtl.value }),
+      body: JSON.stringify({ ttlMinutes: tokenTtl.value, maxUses: tokenMaxUses.value }),
     });
     issuedToken.value = data.token;
     issuedTokenExpiry.value = data.record.expiresAt;
@@ -606,14 +697,44 @@ onMounted(async () => {
           <div v-else class="empty-inline">还没有检查结果。先保存选页，再运行检查。</div>
           <div class="review-block">
             <div class="panel-head"><div><p class="eyebrow">Review gate</p><h3>审阅队列</h3><p class="muted">严格模式要求每个选中页都有与当前内容 hash 匹配的批准；普通模式下 pending 页会被排除。</p></div><div class="check-actions"><span class="counts">待审 {{ reviewCounts.pending }} · 已批 {{ reviewCounts.approved }} · 退回 {{ reviewCounts.rejected }}</span><button type="button" class="ghost-btn" @click="submitReviews">提交选中页审阅</button></div></div>
+            <div v-if="selectedReviewIds.length" class="review-batch">
+              <span>已选 {{ selectedReviewIds.length }} 条</span>
+              <button type="button" class="ghost-btn small" @click="batchDecide('approved')">批量批准</button>
+              <button type="button" class="danger-link" @click="batchDecide('rejected')">批量退回</button>
+            </div>
             <div v-if="!reviews.length" class="empty-inline">没有审阅记录。提交后由空间审阅人批准。</div>
             <div v-for="record in reviews" :key="record.id" class="review-row">
-              <div><strong>{{ record.path }}</strong><small>{{ record.contentHash.slice(0, 18) }}… · {{ formatTime(record.submittedAt) }}<span v-if="record.reviewerName"> · {{ record.reviewerName }}</span></small></div>
+              <label class="review-check"><input type="checkbox" :checked="selectedReviewIds.includes(record.id)" @change="toggleReviewSelection(record.id)" /><span class="sr-only">选择 {{ record.path }}</span></label>
+              <div class="review-main">
+                <div class="review-title"><strong>{{ record.path }}</strong><small>{{ record.contentHash.slice(0, 18) }}… · {{ formatTime(record.submittedAt) }}<span v-if="record.reviewerName"> · {{ record.reviewerName }}</span></small></div>
+                <div v-if="record.aiGenerated" class="ai-line">
+                  <span class="badge warn">AI 生成</span>
+                  <span v-if="record.aiConfirmedHash === record.contentHash" class="ok-text">已确认{{ record.aiConfirmedByName ? ` · ${record.aiConfirmedByName}` : '' }}</span>
+                  <button v-else type="button" class="ghost-btn small" @click="confirmAiMark(record, true)">确认 AI 标记</button>
+                  <button v-if="record.aiConfirmedHash === record.contentHash" type="button" class="link-btn" @click="confirmAiMark(record, false)">取消确认</button>
+                </div>
+                <div v-if="record.comments?.length" class="comment-list">
+                  <p v-for="comment in record.comments" :key="comment.id"><strong>{{ comment.authorName }}</strong> {{ comment.body }} <small>{{ formatTime(comment.createdAt) }}</small></p>
+                </div>
+                <div class="comment-add">
+                  <input v-model="commentDrafts[record.id]" type="text" placeholder="添加审阅评论…" @keyup.enter="addReviewComment(record)" />
+                  <button type="button" class="ghost-btn small" @click="addReviewComment(record)">评论</button>
+                </div>
+              </div>
               <span class="status-pill" :class="record.status">{{ record.status === 'approved' ? '已批准' : record.status === 'rejected' ? '已退回' : '待审' }}</span>
               <div v-if="record.status === 'pending'" class="row-actions">
                 <button type="button" class="ghost-btn small" @click="decideReview(record, 'approved')">批准</button>
                 <button type="button" class="danger-link" @click="decideReview(record, 'rejected')">退回</button>
               </div>
+            </div>
+          </div>
+
+          <div class="notification-block">
+            <div class="panel-head"><div><p class="eyebrow">Inbox</p><h3>审阅通知</h3><p class="muted">提交、评论、AI 确认与审阅结果会写入站内通知。</p></div><button v-if="notificationUnread" type="button" class="ghost-btn small" @click="markNotificationsRead">全部已读 {{ notificationUnread }}</button></div>
+            <div v-if="!notifications.length" class="empty-inline">暂无通知。</div>
+            <div v-for="notification in notifications" :key="notification.id" class="notification-row" :class="{ unread: !notification.readAt }">
+              <span class="notification-dot" />
+              <div><p>{{ notification.message }}</p><small>{{ notification.actorName }} · {{ formatTime(notification.createdAt) }}<span v-if="notification.path"> · {{ notification.path }}</span></small></div>
             </div>
           </div>
         </section>
@@ -639,7 +760,12 @@ onMounted(async () => {
               </div>
               <div class="row-actions">
                 <button type="button" class="ghost-btn small" @click="compareAgainst = snapshot.snapshotId; loadDiff()">与当前对比</button>
+                <button type="button" class="ghost-btn small" :disabled="busy === `git-export-${snapshot.snapshotId}`" @click="exportGit(snapshot)">{{ busy === `git-export-${snapshot.snapshotId}` ? '导出中…' : '导出 Git' }}</button>
                 <button v-if="!snapshot.isCurrent" type="button" class="ghost-btn small" @click="rollback(snapshot)">回滚到此</button>
+              </div>
+              <div v-if="gitExports[snapshot.snapshotId]" class="git-export-line">
+                <small>Git：{{ gitExports[snapshot.snapshotId].branch }} @ {{ gitExports[snapshot.snapshotId].commit.slice(0, 8) }} · {{ gitExports[snapshot.snapshotId].fileCount }} 文件</small>
+                <code>{{ gitExports[snapshot.snapshotId].repoPath }}</code>
               </div>
             </article>
           </div>
@@ -657,7 +783,7 @@ onMounted(async () => {
             <div v-if="!receipts.length" class="empty-inline">还没有构建回执。</div>
             <div v-for="receipt in receipts.slice(0, 6)" :key="receipt.buildId" class="receipt-row">
               <span class="status-pill" :class="receipt.error ? 'rejected' : 'approved'">{{ receipt.error ? '失败' : '成功' }}</span>
-              <div><strong>{{ receipt.buildId }}</strong><small>{{ formatTime(receipt.startedAt) }} · {{ receipt.durationMs }} ms · {{ receipt.pageCount }} 页</small><p v-if="receipt.error" class="error-text">{{ receipt.error }}</p></div>
+              <div><strong>{{ receipt.buildId }}</strong><small>{{ formatTime(receipt.startedAt) }} · {{ receipt.durationMs }} ms · {{ receipt.pageCount }} 页<span v-if="receipt.incremental"> · 复用 {{ receipt.incremental.reused }}/{{ receipt.incremental.total }}</span></small><p v-if="receipt.error" class="error-text">{{ receipt.error }}</p></div>
               <button type="button" class="ghost-btn small" @click="downloadReceipt(receipt)">下载 JSON</button>
             </div>
           </div>
@@ -670,6 +796,7 @@ onMounted(async () => {
             <label><span>主题</span><select v-model="draftTheme"><option value="auto">auto · 跟随读者</option><option value="light">light</option><option value="dark">dark</option></select><small>主题写入快照，读者本地切换不改变快照。</small></label>
             <label class="check-label"><input v-model="draftStrictReview" type="checkbox" /><span>严格审阅（strictReview）</span><small>开启后任选中页未批准即阻断构建；关闭时 pending 页会被排除。</small></label>
             <label><span>审阅人 ID</span><input v-model="draftReviewers" type="text" placeholder="user-id, user-id2" /><small>管理员不受列表限制；普通用户需在此配置才能批准。</small></label>
+            <label><span>公开站点根地址</span><input v-model="draftBaseUrl" type="url" placeholder="https://wiki.example.com" /><small>用于 sitemap.xml 的绝对 URL；留空则使用根相对路径。</small></label>
           </div>
           <div class="danger-zone" v-if="canManage">
             <strong>删除空间</strong>
@@ -705,11 +832,15 @@ onMounted(async () => {
     <div v-if="showTokenPanel" class="modal-backdrop" @click.self="showTokenPanel = false">
       <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="token-title">
         <div class="modal-head"><div><p class="eyebrow">Access token</p><h2 id="token-title">受限访问 Token</h2></div><button type="button" class="link-btn" @click="closeTokenPanel">关闭</button></div>
-        <p class="muted">Token 只以摘要落库；明文只在这里显示一次。让访客打开 /p/&lt;slug&gt;/ 后粘贴，Token 不会进入 URL 或 history。</p>
-        <div class="token-create"><label><span>有效期（分钟）</span><input v-model.number="tokenTtl" type="number" min="5" max="43200" /></label><button type="button" class="primary-btn" :disabled="busy === 'token'" @click="createToken">{{ busy === 'token' ? '签发中…' : '签发' }}</button></div>
+        <p class="muted">Token 只以摘要落库；明文只在这里显示一次。让访客打开 /p/&lt;slug&gt;/ 后粘贴，Token 不会进入 URL 或 history。使用次数为 1 时即一次性口令；兑换成功后签发短期会话 Cookie。</p>
+        <div class="token-create">
+          <label><span>有效期（分钟）</span><input v-model.number="tokenTtl" type="number" min="5" max="43200" /></label>
+          <label><span>使用次数</span><input v-model.number="tokenMaxUses" type="number" min="0" max="1000" /><small>0 表示不限次数</small></label>
+          <button type="button" class="primary-btn" :disabled="busy === 'token'" @click="createToken">{{ busy === 'token' ? '签发中…' : '签发' }}</button>
+        </div>
         <div v-if="issuedToken" class="issued-token"><strong>只显示一次</strong><textarea readonly :value="issuedToken" /><div class="row-actions"><button type="button" class="ghost-btn small" @click="copyText(issuedToken)">复制 Token</button><small>过期：{{ formatTime(issuedTokenExpiry) }}</small></div></div>
         <div class="token-list">
-          <div v-for="token in tokens" :key="token.id" class="token-row"><div><strong>{{ token.id.slice(0, 12) }}…</strong><small>{{ formatTime(token.createdAt) }} → {{ formatTime(token.expiresAt) }}<span v-if="token.lastUsedAt"> · 最近使用 {{ formatTime(token.lastUsedAt) }}</span></small></div><span class="status-pill" :class="token.active ? 'approved' : 'rejected'">{{ token.active ? '有效' : token.revokedAt ? '已撤销' : '已过期' }}</span><button v-if="token.active" type="button" class="danger-link" @click="revokeToken(token)">撤销</button></div>
+          <div v-for="token in tokens" :key="token.id" class="token-row"><div><strong>{{ token.id.slice(0, 12) }}…</strong><small>{{ formatTime(token.createdAt) }} → {{ formatTime(token.expiresAt) }}<span v-if="token.lastUsedAt"> · 最近使用 {{ formatTime(token.lastUsedAt) }}</span><span> · 已用 {{ token.usedCount }}/{{ token.maxUses ?? '不限' }}</span></small></div><span class="status-pill" :class="token.active ? 'approved' : 'rejected'">{{ token.active ? '有效' : token.exhausted ? '已用尽' : token.revokedAt ? '已撤销' : '已过期' }}</span><button v-if="token.active" type="button" class="danger-link" @click="revokeToken(token)">撤销</button></div>
         </div>
       </div>
     </div>
@@ -798,11 +929,29 @@ onMounted(async () => {
 .check-item strong { font-size: 13px; } .check-item p { font-size: 12px; color: var(--tk-text-2); margin: 4px 0; line-height: 1.5; }
 .check-item small { color: var(--tk-text-2); font-size: 11px; display: block; } .fix { margin-top: 3px; color: var(--tk-accent) !important; }
 .fix-link { padding-left: 0; margin-top: 4px; }
-.review-block, .receipt-block { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--tk-border); }
+.review-block, .receipt-block, .notification-block { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--tk-border); }
+.notification-block { margin-top: 20px; }
 .counts { font-size: 12px; color: var(--tk-text-2); }
-.review-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tk-border); }
-.review-row > div:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.review-row strong { font-size: 13px; } .review-row small { color: var(--tk-text-2); font-size: 11px; }
+.review-batch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 6px; border-radius: 8px; background: var(--tk-surface-2); font-size: 12px; }
+.review-row { display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--tk-border); }
+.review-check { flex: none; padding-top: 3px; }
+.review-check input { width: 18px; height: 18px; accent-color: var(--tk-accent); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.review-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.review-title { display: flex; flex-direction: column; gap: 2px; }
+.review-title strong { font-size: 13px; } .review-main small { color: var(--tk-text-2); font-size: 11px; }
+.ai-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 7px; background: var(--tk-surface-2); }
+.ok-text { color: #1b6e3a; font-size: 11px; }
+.comment-list { display: grid; gap: 4px; padding-left: 2px; }
+.comment-list p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--tk-text); }
+.comment-list p strong { color: var(--tk-accent); margin-right: 5px; }
+.comment-add { display: flex; gap: 6px; align-items: center; }
+.comment-add input { flex: 1; min-width: 0; min-height: 32px; border: 1px solid var(--tk-border); border-radius: 7px; background: var(--tk-base); color: var(--tk-text); padding: 5px 8px; font-size: 12px; }
+.notification-row { display: flex; gap: 9px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--tk-border); }
+.notification-row p { margin: 0 0 2px; font-size: 12px; }
+.notification-row small { color: var(--tk-text-2); font-size: 11px; }
+.notification-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tk-border); margin-top: 6px; flex: none; }
+.notification-row.unread .notification-dot { background: var(--tk-accent); }
 .status-pill { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--tk-surface-2); color: var(--tk-text-2); white-space: nowrap; }
 .status-pill.approved { color: #1b6e3a; background: #effaf3; } .status-pill.rejected { color: #b42318; background: #fff1f0; } .status-pill.pending { color: #7a4d00; background: #fff3cd; }
 .row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -811,7 +960,9 @@ onMounted(async () => {
 .progress-track { height: 7px; background: var(--tk-surface-2); border-radius: 99px; overflow: hidden; margin: 8px 0; }
 .progress-track span { display: block; height: 100%; background: var(--tk-accent); transition: width .2s; }
 .snapshot-list { display: grid; gap: 10px; }
-.snapshot-row { display: flex; justify-content: space-between; gap: 14px; align-items: center; border: 1px solid var(--tk-border); border-radius: 12px; padding: 14px; background: var(--tk-base); }
+.snapshot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; align-items: center; border: 1px solid var(--tk-border); border-radius: 12px; padding: 14px; background: var(--tk-base); }
+.git-export-line { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px dashed var(--tk-border); }
+.git-export-line code { font-size: 10px; color: var(--tk-text-2); word-break: break-all; }
 .snapshot-row.current { border-color: var(--tk-accent); background: color-mix(in srgb, var(--tk-accent) 5%, var(--tk-base)); }
 .snap-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .snap-main strong { font-family: var(--font-mono); font-size: 13px; } .snap-main small { color: var(--tk-text-2); font-size: 11px; }
@@ -854,8 +1005,8 @@ onMounted(async () => {
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .danger-modal h2 { font-size: 22px; }
-.token-create { display: flex; align-items: flex-end; gap: 12px; margin: 16px 0; }
-.token-create label { flex: 1; margin: 0; }
+.token-create { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 16px 0; }
+.token-create label { flex: 1; min-width: 120px; margin: 0; }
 .issued-token { padding: 12px; border: 1px solid var(--tk-accent); border-radius: 10px; background: color-mix(in srgb, var(--tk-accent) 6%, var(--tk-surface)); margin-bottom: 14px; }
 .issued-token textarea { width: 100%; min-height: 64px; margin: 8px 0; background: var(--tk-base); color: var(--tk-text); border: 1px solid var(--tk-border); border-radius: 8px; padding: 8px; font-family: var(--font-mono); font-size: 11px; }
 .token-list { display: grid; gap: 8px; }

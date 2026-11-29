@@ -104,17 +104,32 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 
 ## 4. 未实现 / 缺口（对应 T06769）
 
-| 需求 | 状态 | 说明与建议 |
+| 需求 | 状态 | 说明与证据 |
 | --- | --- | --- |
-| PUB-S1 Git 导出 | **缺口** | 未实现临时 index、分支提交、GitHub PR。建议单开任务：`snapshot export` → 临时 `GIT_INDEX_FILE` → commit message 带 `snapshotId` → 失败重试与回执。 |
-| PUB-S2 增强审阅队列 | **部分** | 已有 approve/reject、操作者/时间/hash；缺批量操作、评论串、AI 标记逐条确认、通知。建议在 ReviewRecord 上增加 `comments[]`、`aiMarks[]` 与批量 action。 |
-| PUB-S3 增强分享链接 | **部分** | 已有 HMAC token、自定义有效天数、撤销、管理 UI；缺一次性口令（OTP）与使用次数上限。建议增加 `maxUses`/`usedCount` 字段与兑换时原子扣减。 |
-| PUB-S4 SEO/分享元数据 | **部分** | 已有唯一 title/description、OG/Twitter、JSON-LD、robots、unlisted noindex；缺 `sitemap.xml`。建议构建时为 public 页面生成 sitemap 并在 robots 中声明。 |
-| NFR-01 增量构建 | **部分** | 现有同 inputHash 直接复用快照；未实现“内容小改后 <15s”的增量渲染。建议按页面 hash 缓存 HTML，复用未变页面的渲染结果。 |
+| PUB-S1 Git 导出 | **已补齐** | `git-export.ts`：快照导出为裸仓库分支，临时 `GIT_INDEX_FILE`、commit message 带 `snapshotId`、分支指针最后更新；UI 快照页“导出 Git”。路由测试实测分支 `publish-test` 提交成功。 |
+| PUB-S2 增强审阅队列 | **已补齐** | `ReviewRecord.comments[]`、`aiConfirmedHash`、批量批准/退回、评论串、AI 标记逐条确认、站内通知；UI 检查页可操作。 |
+| PUB-S3 增强分享链接 | **已补齐** | `maxUses/usedCount/remainingUses`，兑换锁内原子扣减；OTP 兑换后签发短期 session Cookie，避免每次页面请求重复消费。 |
+| PUB-S4 SEO/分享元数据 | **已补齐** | 构建生成 `sitemap.xml` 与 `robots.txt`；`SpaceRecord.baseUrl` 支持绝对 URL，unlisted 不进入 sitemap 且 robots Disallow。 |
+| NFR-01 增量构建 | **已补齐** | 页面 hash + 渲染上下文缓存，未变页硬链接上一快照；1000 页小改 **5,985ms**，复用 999 页。 |
 
-以上 Should 缺口已统一登记到派生任务 `T06810`（Publishing 3.1 Should 项与增量构建补齐），不阻塞本期 Must 交付。
+以上 Should 缺口已由 `T06810` 实施并在 §5 记录证据，不阻塞原 Must 交付。
 
-## 5. 复现命令
+
+## 5. Publishing 3.2 / T06810 Should 补齐
+
+| 项 | 实现 | 实测证据 |
+| --- | --- | --- |
+| PUB-S1 Git 导出 | `api/src/publish/git-export.ts`、`publish-should-ui.mjs` | 路由测试 `publish-test` 分支；UI 实测 `should-test` 分支，commit `f5a2d17`，message `publish karpathy-notes [snapshot:snap-1d141581a639358e4a25]` |
+| PUB-S2 增强审阅 | `review.batch`、`review.comments`、`review.ai-confirm`、`notifications` 路由；`Publish.vue` 批量勾选/评论/通知面板 | `publish.test.ts` AI 确认；`publish-routes.test.ts` 批量/评论/通知；`publish-should-review.png` 显示“已批量批准”与评论串 |
+| PUB-S3 OTP | `token.ts` 文件锁 + 原子 `redeem`；`maxUses/usedCount`；session Cookie | `publish.test.ts` 第二次 `redeem` 返回 null；`publish-routes.test.ts` 二次兑换 401；`publish-should-token.png` |
+| PUB-S4 sitemap | `builder.ts` 写 `sitemap.xml`、`robots.txt`；`baseUrl` 设置 | `publish.test.ts` 绝对 URL sitemap；`publish-routes.test.ts` `/p/<slug>/sitemap.xml` 200；`public-site` 可用 |
+| NFR-01 增量 | `builder.ts` render-cache + 上一快照硬链接；`navigationHash` | `publish-perf.test.ts` 1000 页：首次 28.3s，单页小改 **5,985ms**，`reused=999`、`rendered=1` |
+
+证据文件：`publish-should-ui.json`、`publish-should-review.png`、`publish-should-token.png`、`test-report-3.2.txt`、`perf-3.2.txt`。
+
+自动化结果：`publish.test.ts` 14/14、`publish-routes.test.ts` 3/3，合计 **17/17 通过**。同日最终复跑被当前 Windows 机器的 Vite worker RPC 超时阻塞（测试收集阶段，非断言失败），原始输出见 `test-report-3.2-env-failure.txt`。
+
+## 6. 复现命令
 
 ```powershell
 cd D:\code\otherProjects\KarpathyWiki\karpathy-wiki\api

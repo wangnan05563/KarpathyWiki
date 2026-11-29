@@ -50,7 +50,7 @@ describe('四期 Publishing · 工作台与公开路由', () => {
     const create = await app.inject({
       method: 'POST',
       url: '/api/publish/spaces',
-      payload: { name: '路由空间', slug: 'route-test', visibility: 'public', pageAllowlist: ['entities/hello.md'], strictReview: false },
+      payload: { name: '路由空间', slug: 'route-test', visibility: 'public', pageAllowlist: ['entities/hello.md'], strictReview: false, baseUrl: 'https://wiki.example.com' },
     });
     expect(create.statusCode).toBe(201);
     const space = create.json() as { id: string };
@@ -84,6 +84,57 @@ describe('四期 Publishing · 工作台与公开路由', () => {
     const manifest = await app.inject({ method: 'GET', url: '/p/route-test/manifest.json' });
     expect(manifest.statusCode).toBe(200);
     expect((manifest.json() as { schemaVersion: number }).schemaVersion).toBe(1);
+    const sitemap = await app.inject({ method: 'GET', url: '/p/route-test/sitemap.xml' });
+    expect(sitemap.statusCode).toBe(200);
+    expect(sitemap.headers['content-type']).toContain('application/xml');
+    expect(sitemap.body).toContain('https://wiki.example.com/p/route-test/pages/hello.html');
+    const robots = await app.inject({ method: 'GET', url: '/p/route-test/robots.txt' });
+    expect(robots.body).toContain('Sitemap: https://wiki.example.com/p/route-test/sitemap.xml');
+
+    const exported = await app.inject({
+      method: 'POST',
+      url: `/api/publish/spaces/${space.id}/snapshots/${built.snapshotId}/git-export`,
+      payload: { branch: 'publish-test', message: 'test export' },
+    });
+    expect(exported.statusCode).toBe(201);
+    const exportResult = (exported.json() as { export: { repoPath: string; commit: string; branch: string; fileCount: number; message: string } }).export;
+    expect(exportResult.branch).toBe('publish-test');
+    expect(exportResult.commit).toMatch(/^[a-f0-9]{40}$/);
+    expect(exportResult.message).toContain(`snapshot:${built.snapshotId}`);
+    expect(exportResult.fileCount).toBeGreaterThan(1);
+    await app.close();
+  });
+
+  it('审阅批量操作、评论串与通知闭环', async () => {
+    const { app } = await setup();
+    const create = await app.inject({
+      method: 'POST',
+      url: '/api/publish/spaces',
+      payload: { name: '审阅操作空间', slug: 'review-ops', visibility: 'public', pageAllowlist: ['entities/hello.md'], strictReview: true, reviewerIds: ['reviewer-1'] },
+    });
+    const space = create.json() as { id: string };
+    const submitted = await app.inject({ method: 'POST', url: `/api/publish/spaces/${space.id}/reviews/submit`, payload: { paths: ['entities/hello.md'] } });
+    expect(submitted.statusCode).toBe(200);
+    const record = (submitted.json() as { records: Array<{ id: string }> }).records[0];
+    expect(record.id).toBeTruthy();
+
+    const notifications = await app.inject({ method: 'GET', url: `/api/publish/spaces/${space.id}/notifications` });
+    expect(notifications.statusCode).toBe(200);
+    expect((notifications.json() as { unread: number }).unread).toBeGreaterThan(0);
+    const marked = await app.inject({ method: 'POST', url: `/api/publish/spaces/${space.id}/notifications/read`, payload: {} });
+    expect((marked.json() as { changed: number }).changed).toBeGreaterThan(0);
+
+    const comment = await app.inject({ method: 'POST', url: `/api/publish/spaces/${space.id}/reviews/${record.id}/comments`, payload: { body: '请补充来源。' } });
+    expect(comment.statusCode).toBe(200);
+    expect((comment.json() as { record: { comments: unknown[] } }).record.comments).toHaveLength(1);
+
+    const batch = await app.inject({ method: 'POST', url: `/api/publish/spaces/${space.id}/reviews/batch`, payload: { ids: [record.id], status: 'approved', comment: '批量通过' } });
+    expect(batch.statusCode).toBe(200);
+    expect((batch.json() as { updated: string[] }).updated).toHaveLength(1);
+    const after = await app.inject({ method: 'GET', url: `/api/publish/spaces/${space.id}/reviews` });
+    const updated = (after.json() as { records: Array<{ status: string; comments: unknown[] }> }).records[0];
+    expect(updated.status).toBe('approved');
+    expect(updated.comments.length).toBeGreaterThanOrEqual(2);
     await app.close();
   });
 
@@ -101,7 +152,7 @@ describe('四期 Publishing · 工作台与公开路由', () => {
     expect(denied.statusCode).toBe(401);
     expect(denied.body).toContain('需要访问 Token');
 
-    const issued = await tokens.create(space.id, { id: 'local-system', name: '本地管理员', role: 'admin' }, 30);
+    const issued = await tokens.create(space.id, { id: 'local-system', name: '本地管理员', role: 'admin' }, 30, 1);
     const redeem = await app.inject({
       method: 'POST',
       url: '/p/unlisted-test/token/redeem',
@@ -113,6 +164,13 @@ describe('四期 Publishing · 工作台与公开路由', () => {
     expect(cookie).toContain('HttpOnly');
     const allowed = await app.inject({ method: 'GET', url: '/p/unlisted-test/', headers: { cookie } });
     expect(allowed.statusCode).toBe(200);
+    const reuse = await app.inject({
+      method: 'POST',
+      url: '/p/unlisted-test/token/redeem',
+      headers: { 'content-type': 'text/plain' },
+      payload: `token=${encodeURIComponent(issued.token)}`,
+    });
+    expect(reuse.statusCode).toBe(401);
     await app.close();
   });
 });

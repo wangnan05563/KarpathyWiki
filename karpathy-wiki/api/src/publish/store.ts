@@ -6,6 +6,7 @@ import type {
   CurrentPointer,
   PublishActor,
   PublishManifest,
+  PublishNotificationStoreFile,
   PublishVisibility,
   ReviewStoreFile,
   ShareTokenStoreFile,
@@ -24,6 +25,7 @@ export interface CreateSpaceInput {
   pageAllowlist?: string[];
   strictReview?: boolean;
   reviewerIds?: string[];
+  baseUrl?: string;
 }
 
 export interface UpdateSpaceInput {
@@ -34,6 +36,7 @@ export interface UpdateSpaceInput {
   pageAllowlist?: string[];
   strictReview?: boolean;
   reviewerIds?: string[];
+  baseUrl?: string;
 }
 
 /**
@@ -87,6 +90,10 @@ export class PublishStore {
 
   shareTokensFile(id: string): string {
     return path.join(this.spaceDir(id), 'share-tokens.json');
+  }
+
+  notificationsFile(id: string): string {
+    return path.join(this.spaceDir(id), 'notifications.json');
   }
 
   idempotencyFile(id: string): string {
@@ -168,6 +175,7 @@ export class PublishStore {
       ownerId: actor.id,
       ownerName: actor.name,
       reviewerIds: input.reviewerIds ? [...new Set(input.reviewerIds.map(String).filter(Boolean))].slice(0, 50) : [],
+      baseUrl: normalizeBaseUrl(input.baseUrl),
       createdAt: now,
       updatedAt: now,
     };
@@ -203,6 +211,7 @@ export class PublishStore {
     if (patch.reviewerIds !== undefined) {
       space.reviewerIds = [...new Set(patch.reviewerIds.map(String).filter(Boolean))].slice(0, 50);
     }
+    if (patch.baseUrl !== undefined) space.baseUrl = normalizeBaseUrl(patch.baseUrl);
     space.updatedAt = new Date().toISOString();
     await this.writeJsonAtomic(this.spaceFile(id), space);
     await this.audit('space.update', id, actor, { fields: Object.keys(patch) });
@@ -233,6 +242,14 @@ export class PublishStore {
 
   async writeShareTokens(id: string, store: ShareTokenStoreFile): Promise<void> {
     await this.writeJsonAtomic(this.shareTokensFile(id), store);
+  }
+
+  async readNotifications(id: string): Promise<PublishNotificationStoreFile> {
+    return this.readJson<PublishNotificationStoreFile>(this.notificationsFile(id), { schemaVersion: 1, records: [] });
+  }
+
+  async writeNotifications(id: string, store: PublishNotificationStoreFile): Promise<void> {
+    await this.writeJsonAtomic(this.notificationsFile(id), store);
   }
 
   async readCurrent(id: string): Promise<CurrentPointer | null> {
@@ -366,6 +383,17 @@ export function validateSlug(slug: string): void {
   if (!SLUG_RE.test(slug) || RESERVED_SLUGS.has(slug)) {
     throw new PublishError(400, 'slug 需为 2-64 位小写字母/数字/连字符，且不能占用系统路径');
   }
+}
+
+export function normalizeBaseUrl(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  let parsed: URL;
+  try { parsed = new URL(raw); } catch { throw new PublishError(400, 'baseUrl 必须是合法的 http(s) 地址'); }
+  if (!/^https?:$/.test(parsed.protocol)) throw new PublishError(400, 'baseUrl 只支持 http/https');
+  if (parsed.username || parsed.password) throw new PublishError(400, 'baseUrl 不能包含账号密码');
+  if (parsed.search || parsed.hash) throw new PublishError(400, 'baseUrl 不能包含查询参数或锚点');
+  return parsed.toString().replace(/\/$/, '');
 }
 
 function assertId(id: string): void {

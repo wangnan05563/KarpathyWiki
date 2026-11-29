@@ -8,6 +8,7 @@
 
 | 任务 | 交付 | 代码 / 证据 |
 | --- | --- | --- |
+| T06810 Should 补齐 | Git 导出、批量/评论/AI 确认/通知、OTP、sitemap、增量构建 | `api/src/publish/{git-export,token,routes,builder}.ts`、`Publish.vue`；`publish.test.ts` 14/14、`publish-routes.test.ts` 3/3、`publish-perf.test.ts`；`publish-should-*.png`、`test-report-3.2.txt`、`perf-3.2.txt` |
 | T06739 Space 数据模型 | Space、Allowlist、可见性、导航、审阅/Tokens/快照目录 | `api/src/publish/types.ts`、`store.ts`；`docs/design/Publishing-3.1-数据模型与Manifest设计.md`（ER + DDL） |
 | T06740 空间 CRUD | `GET/POST /spaces`、`GET/PATCH/DELETE /spaces/:id`；软删除保留目录 | `routes.ts:55-102`；`publish-routes.test.ts`；`publish.test.ts` |
 | T06741 可见性优先级 | `private > unlisted > public`；space 可降级页面；private 禁选 | `visibility.ts`；`publish.test.ts` 「私密页优先级最高」 |
@@ -59,14 +60,14 @@
 
 | 需求 | 状态 | 已实现 | 缺口 / 建议任务 |
 | --- | --- | --- | --- |
-| PUB-S1 Git 导出 | 未实现 | — | 临时 index + 指定分支 commit + snapshotId + 重试回执；建议新任务 `Publishing 3.2 · Git 导出` |
-| PUB-S2 增强审阅队列 | 部分 | approve/reject、操作者/时间/hash | 批量操作、评论串、AI 标记逐条确认、通知 |
-| PUB-S3 增强分享链接 | 部分 | HMAC token、有效期、撤销、管理 UI | 一次性口令、`maxUses/usedCount` 原子扣减 |
-| PUB-S4 SEO/分享元数据 | 部分 | 唯一 title/description、OG/Twitter、JSON-LD、robots、unlisted noindex | `sitemap.xml` 生成与 robots 声明 |
+| PUB-S1 Git 导出 | 已补齐 | 快照裸仓库、临时 index、指定分支、snapshotId 提交信息、失败可重试 | `git-export.ts`；路由测试；UI `should-test` 实测 |
+| PUB-S2 增强审阅队列 | 已补齐 | approve/reject、批量操作、评论串、AI 标记逐条确认、站内通知 | `routes.ts`、`checks.ts`、`Publish.vue`；测试与截图 |
+| PUB-S3 增强分享链接 | 已补齐 | HMAC token、有效期、撤销、一次性 `maxUses/usedCount` 原子扣减、session Cookie | `token.ts`、`public.ts`；OTP 单测与二次兑换 401 |
+| PUB-S4 SEO/分享元数据 | 已补齐 | 唯一 title/description、OG/Twitter、JSON-LD、robots、sitemap、unlisted noindex | `builder.ts`、`public.ts`；public sitemap 测试 |
 | PUB-S5 发布差异 | 完成 | 页面级 added/removed/changed diff | — |
 | PUB-S6 发布回执 | 完成 | JSON 回执、UI 下载、失败可读原因 | — |
-| NFR-01 增量 <15s | 部分 | 同 inputHash 直接复用快照 | 按页面 hash 缓存未变页面 HTML，缩短小改重建 |
+| NFR-01 增量 <15s | 已达标 | 未变页硬链接上一快照，仅渲染变化页 | `publish-perf.test.ts`：999 复用 / 1 渲染 / 5,985ms |
 
 ## 4. 结论
 
-31 条任务均有对应实现/验证或明确的缺口登记；无未归属需求。Should 项按 PRD 允许的“登记缺口并给出补计划建议”口径处理，未强行标记为已实现；缺口已由派生任务 `T06810`（Publishing 3.1 Should 项与增量构建补齐）承接。
+31 条任务均有对应实现/验证或明确的缺口登记；无未归属需求。Should 项与 NFR-01 增量目标已由派生任务 `T06810` 承接并补齐，证据见 `acceptance-report.md` §5。

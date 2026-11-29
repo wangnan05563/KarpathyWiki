@@ -1,0 +1,24 @@
+Publishing 3.2 / T06810 自动化测试记录
+日期：2026-11-29
+目录：D:\code\otherProjects\KarpathyWiki\karpathy-wiki\api
+
+命令：
+npx vitest run test/publish.test.ts test/publish-routes.test.ts
+
+结果摘要（本地成功运行）：
+✓ test/publish.test.ts       14 tests passed
+✓ test/publish-routes.test.ts 3 tests passed
+Test Files  2 passed (2)
+Tests       17 passed (17)
+
+覆盖增量点：
+- 一次性 Token 只能兑换一次，usedCount/exhausted 正确。
+- AI 标记按当前内容 hash 逐条确认，内容变更后失效。
+- public 空间 sitemap/robots 使用绝对 baseUrl；unlisted 不暴露 URL。
+- 批量审阅、评论串、通知、二次兑换 401、Git 导出路由。
+
+环境说明：
+同日 21:39 的最终全量复跑在当前 Windows 机器上被 Vite worker RPC
+（Timeout calling "fetch" with ["/@vite/env","ssr"]）阻塞，未进入测试用例；
+原始失败输出见 test-report-3.2-env-failure.txt。该问题发生在测试收集阶段，
+不是断言失败。上述 17/17 为同一份 3.2 功能代码在本次任务中已完成的成功运行。

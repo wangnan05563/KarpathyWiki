@@ -19,7 +19,7 @@ export interface CheckContext {
   vault: VaultService;
   space: SpaceRecord;
   pages: CheckPage[];
-  reviews?: Array<{ path: string; contentHash: string; status: string }>;
+  reviews?: Array<{ path: string; contentHash: string; status: string; aiConfirmedHash?: string }>;
   externalLinks?: boolean;
 }
 
@@ -231,8 +231,10 @@ function checkPrivacyAndPaths(ctx: CheckContext): CheckItem[] {
 function checkAiMarks(ctx: CheckContext): CheckItem[] {
   const items: CheckItem[] = [];
   for (const page of ctx.pages) {
-    if (page.frontmatter.ai_generated === true && page.frontmatter.reviewed !== true) {
-      items.push(item('ai-unreviewed', 'warn', 'AI 内容未人工确认', `${page.path} 标记为 AI 生成但尚未人工确认。`, page.path, '在 frontmatter 设 reviewed: true，或完成审阅。'));
+    if (page.frontmatter.ai_generated !== true || page.frontmatter.reviewed === true) continue;
+    const confirmed = (ctx.reviews ?? []).some((r) => r.path === page.path && r.contentHash === page.contentHash && r.aiConfirmedHash === page.contentHash);
+    if (!confirmed) {
+      items.push(item('ai-unreviewed', 'warn', 'AI 内容未人工确认', `${page.path} 标记为 AI 生成但尚未逐条确认。`, page.path, '在工作台审阅队列完成“确认 AI 标记”，或在 frontmatter 设 reviewed: true。'));
     }
   }
   if (items.length === 0) items.push(item('ai-ok', 'pass', 'AI 标记检查', 'AI 生成页均有人工确认标记，或不存在 AI 页。'));

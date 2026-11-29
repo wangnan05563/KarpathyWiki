@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type { VaultService } from '../vault/vault-service.js';
 import { tryParsePage } from '../utils/frontmatter.js';
-import { canonicalJson, normalizeMarkdown, sha256Tagged, shortHash } from './canonical.js';
+import { canonicalJson, normalizeMarkdown, sha256Hex, sha256Tagged, shortHash } from './canonical.js';
 import { makeSummary, renderMarkdown } from './markdown.js';
 import { buildManifest, compilerConfigHash, makeSnapshotId, serializeManifest } from './manifest.js';
 import { PublishError, PublishStore } from './store.js';
@@ -44,6 +44,7 @@ export interface BuildResult {
   pageCount: number;
   sizeBytes: number;
   reused: boolean;
+  incremental: { rendered: number; reused: number; total: number };
 }
 
 interface FrozenPage {
@@ -177,6 +178,7 @@ export async function buildSnapshot(
   let stagingDir = '';
   let snapshotId = '';
   let inputHash = '';
+  const renderStats = { rendered: 0, reused: 0, total: 0 };
   const progress = async (percent: number, phase: string, message?: string): Promise<void> => {
     await req.onProgress?.({ percent, phase, message });
   };
@@ -205,6 +207,18 @@ export async function buildSnapshot(
     snapshotId = makeSnapshotId(inputHash);
     log.push(`[freeze] inputHash=${inputHash} pages=${pages.length} assets=${assets.length}`);
 
+    const navigationHash = sha256Tagged(canonicalJson({
+      name: space.name,
+      theme: space.theme,
+      visibility: space.visibility,
+      pages: pages.map((p) => ({ path: p.path, slug: p.slug, title: p.title, visibility: p.visibility })),
+    }));
+    const previousPointer = await store.readCurrent(space.id);
+    const previousManifest = previousPointer ? await store.readManifest(space.id, previousPointer.snapshotId) : null;
+    const canLinkPrevious = Boolean(previousPointer && previousManifest?.navigationHash === navigationHash);
+    const previousSiteDir = previousPointer ? path.join(store.snapshotDir(space.id, previousPointer.snapshotId), 'site') : '';
+    const previousPages = new Map((previousManifest?.pages ?? []).map((p) => [p.path, p]));
+
     const checks = await runStaticChecks(vault, store, space, pages);
     if (checks.status === 'block') {
       const blocked = checks.items.filter((i) => i.level === 'block').slice(0, 8).map((i) => `${i.title}: ${i.message}`).join('；');
@@ -229,18 +243,50 @@ export async function buildSnapshot(
     const navPages = pages.filter((p) => p.visibility === 'public' || space.visibility === 'unlisted');
     const pageDir = path.join(siteDir, 'pages');
     const mdDir = path.join(siteDir, 'assets', 'md');
-    await Promise.all([fs.mkdir(pageDir, { recursive: true }), fs.mkdir(mdDir, { recursive: true })]);
-    await mapLimit(pages, 16, async (page) => {
-      const rendered = renderMarkdown(page.body, {
-        pagePath: page.path,
-        linkPrefix: '../',
-        resolveWikilink: (target) => wikiTargets.get(target.toLowerCase()) ?? null,
-        rewriteImage: (src) => {
-          const rel = resolveLocalAsset(page.path, src);
-          const published = rel ? assetMap.get(rel) : null;
-          return published ? `../${published}` : null;
-        },
-      });
+    const cacheDir = path.join(store.spaceDir(space.id), 'render-cache');
+    await Promise.all([fs.mkdir(pageDir, { recursive: true }), fs.mkdir(mdDir, { recursive: true }), fs.mkdir(cacheDir, { recursive: true })]);
+    const renderContextHash = sha256Hex(canonicalJson({
+      renderer: 'karpathy-publish-markdown-v1',
+      wikiTargets: [...wikiTargets.entries()].sort(),
+      assets: [...assetMap.entries()].sort(),
+    }));
+    await mapLimit(pages, 32, async (page) => {
+      const previousPage = canLinkPrevious ? previousPages.get(page.path) : undefined;
+      if (previousPage && previousPage.hash === page.hash && previousPage.slug === page.slug) {
+        try {
+          await Promise.all([
+            fs.link(path.join(previousSiteDir, 'pages', `${page.slug}.html`), path.join(pageDir, `${page.slug}.html`)),
+            fs.link(path.join(previousSiteDir, 'assets', 'md', `${page.slug}.md`), path.join(mdDir, `${page.slug}.md`)),
+          ]);
+          renderStats.reused += 1;
+          renderStats.total += 1;
+          return;
+        } catch { /* previous file missing, fall back to render */ }
+      }
+      const cacheFile = path.join(cacheDir, `${sha256Hex(`${page.hash}|${page.path}|${page.slug}|${page.title}|${page.summary}|${renderContextHash}`)}.json`);
+      let rendered: { html: string; toc: Array<{ level: number; text: string; id: string }> } | null = null;
+      try {
+        const cached = JSON.parse(await fs.readFile(cacheFile, 'utf8')) as { version?: number; html?: unknown; toc?: unknown };
+        if (cached.version === 1 && typeof cached.html === 'string' && Array.isArray(cached.toc)) {
+          rendered = { html: cached.html, toc: cached.toc as Array<{ level: number; text: string; id: string }> };
+          renderStats.reused += 1;
+        }
+      } catch { /* cache miss */ }
+      if (!rendered) {
+        rendered = renderMarkdown(page.body, {
+          pagePath: page.path,
+          linkPrefix: '../',
+          resolveWikilink: (target) => wikiTargets.get(target.toLowerCase()) ?? null,
+          rewriteImage: (src) => {
+            const rel = resolveLocalAsset(page.path, src);
+            const published = rel ? assetMap.get(rel) : null;
+            return published ? `../${published}` : null;
+          },
+        });
+        renderStats.rendered += 1;
+        await fs.writeFile(cacheFile, JSON.stringify({ version: 1, html: rendered.html, toc: rendered.toc }), 'utf8').catch(() => undefined);
+      }
+      renderStats.total += 1;
       const html = pageHtml(space, page, rendered.html, rendered.toc, navPages, snapshotId);
       await Promise.all([
         fs.writeFile(path.join(pageDir, `${page.slug}.html`), html, 'utf8'),
@@ -259,12 +305,15 @@ export async function buildSnapshot(
     await fs.writeFile(path.join(siteDir, 'assets', 'site.js'), SITE_JS, 'utf8');
     await fs.writeFile(path.join(siteDir, 'index.html'), indexHtml(space, navPages, snapshotId), 'utf8');
     await fs.writeFile(path.join(siteDir, 'search-index.json'), JSON.stringify(searchIndex(space, pages), null, 2), 'utf8');
+    await fs.writeFile(path.join(siteDir, 'sitemap.xml'), sitemapXml(space, navPages), 'utf8');
+    await fs.writeFile(path.join(siteDir, 'robots.txt'), robotsTxt(space), 'utf8');
 
     await progress(72, 'manifest', '生成确定性 manifest');
     const manifest = await buildManifest({
       space,
       snapshotId,
       inputHash,
+      navigationHash,
       pages: pages.map((p) => ({
         path: p.path,
         title: p.title,
@@ -324,11 +373,12 @@ export async function buildSnapshot(
       sizeBytes: files,
       warningConfirmed: Boolean(req.confirmWarnings),
       externalChecks: req.externalItems ?? [],
+      incremental: { ...renderStats },
       log,
     };
     await store.writeBuildReceipt(space.id, receipt);
     await progress(100, 'done', `快照 ${snapshotId} 已生成`);
-    return { snapshotId, buildId, manifest, receipt, pageCount: pages.length, sizeBytes: files, reused };
+    return { snapshotId, buildId, manifest, receipt, pageCount: pages.length, sizeBytes: files, reused, incremental: { ...renderStats } };
   } catch (err) {
     log.push(`[error] ${err instanceof Error ? err.message : String(err)}`);
     if (stagingDir) await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
@@ -477,7 +527,7 @@ function navHtml(pages: FrozenPage[], current: FrozenPage | undefined, prefix: s
   }).join('');
 }
 
-function shell(space: SpaceRecord, title: string, description: string, body: string, pages: FrozenPage[], current: FrozenPage | undefined, prefix: string, snapshotId: string, pageType: 'article' | 'website' = 'website'): string {
+function shell(space: SpaceRecord, title: string, description: string, body: string, pages: FrozenPage[], current: FrozenPage | undefined, prefix: string, snapshotId: string | null, pageType: 'article' | 'website' = 'website'): string {
   const nav = navHtml(pages, current, prefix);
   const theme = space.theme === 'auto' ? '' : ` data-theme="${space.theme}"`;
   const robots = space.visibility === 'public' ? 'index,follow' : 'noindex,nofollow';
@@ -522,13 +572,13 @@ function shell(space: SpaceRecord, title: string, description: string, body: str
   <aside class="sidebar" aria-label="页面目录"><nav class="side-nav">${nav}</nav></aside>
   <main id="content" class="content">${body}</main>
 </div>
-<footer class="footer"><span>${escapeHtml(space.name)} · 快照 ${escapeHtml(snapshotId)}</span><span>只读公开站点</span></footer>
+<footer class="footer"><span>${escapeHtml(space.name)}${snapshotId ? ` · 快照 ${escapeHtml(snapshotId)}` : ' · 只读快照'}</span><span>只读公开站点</span></footer>
 <script src="${prefix}assets/site.js"></script>
 </body>
 </html>`;
 }
 
-function pageHtml(space: SpaceRecord, page: FrozenPage, html: string, toc: Array<{ level: number; text: string; id: string }>, navPages: FrozenPage[], snapshotId: string): string {
+function pageHtml(space: SpaceRecord, page: FrozenPage, html: string, toc: Array<{ level: number; text: string; id: string }>, navPages: FrozenPage[], _snapshotId: string): string {
   const tocHtml = toc.filter((h) => h.level >= 2 && h.level <= 4).map((h) => `<a href="#${escapeHtml(h.id)}">${escapeHtml(h.text)}</a>`).join('');
   const body = `<article class="article">
 <header class="article-head"><p class="eyebrow">${escapeHtml(page.visibility === 'unlisted' ? '受限页面' : '公开页面')}</p><h1>${escapeHtml(page.title)}</h1><p class="summary">${escapeHtml(page.summary)}</p></header>
@@ -536,7 +586,7 @@ ${tocHtml ? `<nav class="toc" aria-label="本页目录"><span>本页目录</span
 <div class="markdown-body">${html}</div>
 <div class="article-actions"><a href="../assets/md/${encodeURIComponent(page.slug)}.md" download>复制 Markdown</a><span>${escapeHtml(page.path)}</span></div>
 </article>`;
-  return shell(space, page.title, page.summary, body, navPages, page, '../', snapshotId, 'article');
+  return shell(space, page.title, page.summary, body, navPages, page, '../', null, 'article');
 }
 
 function indexHtml(space: SpaceRecord, navPages: FrozenPage[], snapshotId: string): string {
@@ -559,12 +609,37 @@ function searchIndex(space: SpaceRecord, pages: FrozenPage[]): { version: number
   };
 }
 
+function sitemapXml(space: SpaceRecord, pages: FrozenPage[]): string {
+  const base = space.baseUrl ? `${space.baseUrl}/p/${space.slug}/` : `/p/${space.slug}/`;
+  const publicPages = pages.filter((page) => page.visibility === 'public');
+  if (space.visibility !== 'public') {
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>\n';
+  }
+  const urls = [
+    `<url><loc>${escapeXml(base)}</loc></url>`,
+    ...publicPages.map((page) => `<url><loc>${escapeXml(`${base}pages/${encodeURIComponent(page.slug)}.html`)}</loc></url>`),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
+}
+
+function robotsTxt(space: SpaceRecord): string {
+  const base = space.baseUrl ? `${space.baseUrl}/p/${space.slug}/` : `/p/${space.slug}/`;
+  if (space.visibility === 'public') {
+    return `User-agent: *\nAllow: ${base}\nSitemap: ${base}sitemap.xml\n`;
+  }
+  return `User-agent: *\nDisallow: ${base}\n`;
+}
+
+function escapeXml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
 async function makeReadonly(dir: string): Promise<void> {
   // Windows 的 chmod 只影响只读位；即使失败也由“从不写入已封存快照”的应用约束兜底。
   // 只读位设置按文件并发，避免 1000 页时串行 chmod 成为封存瓶颈。
   try {
     const entries = await fs.readdir(dir, { withFileTypes: true });
-    await mapLimit(entries, 16, async (entry) => {
+    await mapLimit(entries, 32, async (entry) => {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) await makeReadonly(full);
       else await fs.chmod(full, 0o444).catch(() => undefined);

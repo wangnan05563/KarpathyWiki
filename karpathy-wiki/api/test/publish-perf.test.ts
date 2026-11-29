@@ -47,5 +47,21 @@ describe('NFR-01 · 1000 页快照构建', () => {
     const gz = zlib.gzipSync(index);
     expect(gz.byteLength).toBeLessThan(300 * 1024);
     console.log(`PERF_1000 build_ms=${elapsed} pages=${result.pageCount} size=${result.sizeBytes} index_gzip=${gz.byteLength}`);
+
+    // NFR-01 增量：只改 1 页，其余 999 页必须命中 HTML 渲染缓存，小改重建 < 15s。
+    writeFileSync(path.join(vaultRoot, 'concepts', 'page-0001.md'), '# 性能页 1\n\n只改这一页。\n', 'utf8');
+    const incrementalStart = Date.now();
+    const incremental = await buildSnapshot(vault, store, {
+      space,
+      actor: { id: 'perf', name: '性能测试', role: 'admin' },
+      confirmWarnings: true,
+      buildId: 'bld-perf-incremental',
+    });
+    const incrementalMs = Date.now() - incrementalStart;
+    expect(incremental.pageCount).toBe(PAGE_COUNT);
+    expect(incremental.incremental.reused).toBe(PAGE_COUNT - 1);
+    expect(incremental.incremental.rendered).toBe(1);
+    expect(incrementalMs).toBeLessThan(15_000);
+    console.log(`PERF_INCREMENTAL build_ms=${incrementalMs} reused=${incremental.incremental.reused} rendered=${incremental.incremental.rendered}`);
   }, 180_000);
 });
