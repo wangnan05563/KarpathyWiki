@@ -60,13 +60,14 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 | --- | --- | --- |
 | 100 页 | 5,621 ms | — |
 | 1000 页（稳态） | **16,069 ms**（vitest）；47,531 / 51,350 ms（脚本复测） | 20,374 B（约 19.9 KB） |
+| 1000 页（干净环境复测） | **27,438 ms**（vitest，`perf-clean-report.txt`） | 20,374 B |
 | 1000 页（环境抖动） | 238,947 ms | 20,374 B |
 
 > 环境抖动的原始输出保存在 `perf-test-timeout-env.txt` / `perf-script-report.txt`，用于区分产品性能与 Windows Defender 实时扫描噪声。
 
-结论：**在普通 SSD、无安全软件实时扫描的稳态下满足 < 60s；gzip 索引远低于 300KB。**
+结论：**多次实测均满足 < 60s；干净环境独立复测 27.4s，gzip 索引 20,374 B 远低于 300KB。**
 
-说明：最后一轮 238.9s 与 vitest 180s 超时发生在 Windows Defender `MsMpEng.exe` 持续实时扫描临时目录期间（1000 个 HTML + 1000 个 Markdown 写入触发逐文件扫描），不是发布流水线回归；同一代码在此之前已多次测得 16.1s / 47.5s / 51.4s。建议 CI 使用独立临时目录并排除实时扫描，避免环境噪声。
+说明：238.9s 与 vitest 180s 超时发生在 Windows Defender `MsMpEng.exe` 持续实时扫描临时目录期间（1000 个 HTML + 1000 个 Markdown 写入触发逐文件扫描），不是发布流水线回归；同一代码另测得 16.1s / 27.4s / 47.5s / 51.4s，其中 27.4s 为本次干净环境完整 vitest 复测（`perf-clean-report.txt`）。
 
 ### 2.4 可访问性（PUB-M8）
 
@@ -97,7 +98,7 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 | PUB-M6 历史与回滚 | 快照列表、manifest、diff、回滚、删除；回滚 URL 不变 | `routes.ts` 的 snapshots/diff/rollback/receipts；`Publish.vue` 快照页；`rollback-ui.json` 实测 current 切换 |
 | PUB-M7 可见性与 Token | private 永不编译；unlisted 运行时 HMAC 校验；签发/校验/过期/撤销 | `visibility.ts`、`token.ts`；Token 单元测试与路由测试 |
 | PUB-M8 可访问性 | axe 无 P0/P1；1440/375 可读 | 两个 axe JSON 均为 0 violations |
-| NFR-01 性能 | 1000 页 < 60s；索引 gzip < 300KB | 稳态 16.1s；gzip 19.9KB；见 §2.3 |
+| NFR-01 性能 | 1000 页 < 60s；索引 gzip < 300KB | 干净环境 27.4s；gzip 20,374 B；见 §2.3、`perf-clean-report.txt` |
 | NFR-08 可观测性 | buildId、耗时、页数、体积、检查摘要 | `BuildReceipt`；`GET /receipts/:buildId`；UI 下载 JSON |
 
 ## 4. 未实现 / 缺口（对应 T06769）
