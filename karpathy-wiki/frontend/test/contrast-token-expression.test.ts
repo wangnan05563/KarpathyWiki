@@ -310,7 +310,6 @@ interface FallbackPolicy {
 }
 const FALLBACK_POLICY: FallbackPolicy[] = [
   { token: '--menu-active-fg', missing: ['default(:root)'], fallback: '#fff' },
-  { token: '--menu-active-bg', missing: ['default(:root)', 'ecommerce', 'enterprise', 'light-business', 'macaron'], fallback: 'var(--grad-fire)' },
   { token: '--el-color-primary', missing: NOT_DARK, fallback: '#409eff' },
   { token: '--el-color-danger', missing: NOT_DARK, fallback: '#f56c6c' },
   { token: '--trace-bg', missing: [...THEME_NAMES], fallback: 'rgba(64, 158, 255, 0.04)' },
@@ -430,10 +429,12 @@ describe('T04529 · A 普查归宿锁', () => {
   //   消费点（说明文字 / 滑杆数值 / 分隔线 / 恢复默认按钮），全部取自既有族，FAMILIES 与 gap 族未变。
   // 体检中心 UI 优化后基线：2740 → 2752。分类快捷导航 + 空搜索中性态新增 12 条颜色 token
   //   消费点（chip 描边/悬停文字/计数底色、摘要空态渐变与描边），全部复用既有族，FAMILIES 与 gap 族未变。
-  it('A1 · 规模锁：193 族 / 2822 条消费点 / 36 个 gap 族（少一个族说明扫描口径退化，不是「更干净」）', () => {
-    expect(FAMILIES.size).toBe(193);
-    expect(CENSUS_ROWS.length).toBe(2822);
-    expect([...FAMILIES.values()].filter((f) => !declaredEverywhere(f.token)).length).toBe(36);
+  // 发布工作台新增 6 个既有主题已声明的 token 族、159 条消费点；:root 取色合并 tokens.css 后，
+  // 7 个 --tk-* 族不再误判为缺声明，gap 族由 36 降为 35。
+  it('A1 · 规模锁：199 族 / 2981 条消费点 / 35 个 gap 族（少一个族说明扫描口径退化，不是「更干净」）', () => {
+    expect(FAMILIES.size).toBe(199);
+    expect(CENSUS_ROWS.length).toBe(2981);
+    expect([...FAMILIES.values()].filter((f) => !declaredEverywhere(f.token)).length).toBe(35);
   });
 
   it('A2 · 每个普查出的族都有且只有一个归宿；没有归宿的 gap 族点名到 token', () => {

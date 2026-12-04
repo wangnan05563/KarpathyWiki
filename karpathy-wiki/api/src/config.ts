@@ -551,8 +551,8 @@ export async function loadConfig(configPathOverride?: string): Promise<AppConfig
     const corruptPath = `${currentPath}.corrupt-${stamp}`;
     try {
       await fs.rename(currentPath, corruptPath);
-    } catch (renameErr) {
-      console.warn(`[配置] 损坏文件改名失败：${currentPath}；原因=${renameErr instanceof Error ? renameErr.message : String(renameErr)}`);
+    } catch (renameError) {
+      console.warn(`[配置] 损坏文件改名失败：${currentPath}；原因=${renameError instanceof Error ? renameError.message : String(renameError)}`);
     }
     console.warn(`[配置] JSON 解析失败，已回落默认配置：${currentPath}；损坏文件=${corruptPath}；原因=${err instanceof Error ? err.message : String(err)}`);
     configSource = 'defaults-after-parse-error';
@@ -748,6 +748,44 @@ export interface SeaBootstrapOptions {
 // 跨该版本边界重装后旧 config.json 仍在磁盘却无人读取，用户看到的是「配置归零」。
 // 这里只做一次性、可回退的复制迁移：旧文件原地保留（覆盖安装仍可人工救回），
 // 标记文件保证下次启动不再重复迁移。
+/** 读一份历史配置并解析；读失败或 JSON 不合法返回 null（解析失败会留下告警）。 */
+async function readLegacyConfig(candidate: string): Promise<Record<string, unknown> | null> {
+  let text: string;
+  try {
+    text = await fs.readFile(candidate, 'utf8');
+  } catch {
+    return null;
+  }
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    console.warn(`[配置] 忽略无法解析的旧配置：${candidate}`);
+    return null;
+  }
+}
+
+/** 在历史候选位置中挑一份可用配置复制到目标路径；成功返回来源路径。 */
+async function migrateLegacyConfig(
+  candidates: string[],
+  targetPath: string,
+  markerPath: string,
+): Promise<string | null> {
+  for (const candidate of candidates) {
+    if (path.resolve(candidate) === path.resolve(targetPath)) continue;
+    if (!fsSync.existsSync(candidate)) continue;
+    const parsed = await readLegacyConfig(candidate);
+    if (!parsed) continue;
+    if (!looksLikeAppConfig(parsed)) {
+      console.warn(`[配置] 忽略非应用配置：${candidate}（缺少 vaultPath/llm/server 特征键）`);
+      continue;
+    }
+    await fs.copyFile(candidate, targetPath);
+    await fs.writeFile(markerPath, `${candidate}\n${new Date().toISOString()}\n`, 'utf8');
+    return candidate;
+  }
+  return null;
+}
+
 export async function bootstrapSeaConfig(
   merged: AppConfig,
   opts: SeaBootstrapOptions,
@@ -762,31 +800,9 @@ export async function bootstrapSeaConfig(
       path.join(getApiDir(), 'config.json'),
       path.resolve(process.cwd(), 'config.json'),
     ];
-    for (const candidate of candidates) {
-      if (path.resolve(candidate) === path.resolve(targetPath)) continue;
-      if (!fsSync.existsSync(candidate)) continue;
-
-      let text: string;
-      try {
-        text = await fs.readFile(candidate, 'utf8');
-      } catch {
-        continue;
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        console.warn(`[配置] 忽略无法解析的旧配置：${candidate}`);
-        continue;
-      }
-      if (!looksLikeAppConfig(parsed)) {
-        console.warn(`[配置] 忽略非应用配置：${candidate}（缺少 vaultPath/llm/server 特征键）`);
-        continue;
-      }
-
-      await fs.copyFile(candidate, targetPath);
-      await fs.writeFile(markerPath, `${candidate}\n${new Date().toISOString()}\n`, 'utf8');
-      console.log(`[配置] 已从旧位置迁移：${candidate} → ${targetPath}`);
+    const migratedFrom = await migrateLegacyConfig(candidates, targetPath, markerPath);
+    if (migratedFrom) {
+      console.log(`[配置] 已从旧位置迁移：${migratedFrom} → ${targetPath}`);
       return 'migrated';
     }
   }

@@ -9,8 +9,34 @@ import { hybridSearch, rebuildIndex, listVaultPages, indexPage, getIndexCoverage
 import { getIndexDb, getIndexStatus } from '../search/sqlite-index.js';
 // O1：/api/search 优先走 FTS5 索引（自动增量同步），不可用时回退 searchPages
 import { ensureIndexSynced, getIndexSyncInfo, searchPagesIndexed } from '../search/indexed-search.js';
+import type { SearchHit } from '../search-util.js';
 // O7：缓存命中率/重算耗时随索引状态一并暴露，便于定位「为什么某个接口忽快忽慢」
 import { getDerivedCacheStats } from '../utils/derived-cache.js';
+
+// M3：高频关键词查询的 LRU 缓存。
+// 为什么需要：FTS5 查询本身是毫秒级，但每次仍要跑一轮 mtime 版本判断、召回 chunk、
+//   按页分组、算 IDF 与 snippet；前端搜索框在输入过程中会重复发相同查询，这部分纯属重复计算。
+// 失效方式：键里含 vault 变更版本与索引同步时间戳——页面写入、索引重建、外部改盘同步后
+//   旧键自然不再命中，不需要显式清缓存。
+const SEARCH_CACHE_MAX = 100;
+const searchCache = new Map<string, SearchHit[]>();
+
+function searchCacheGet(key: string): SearchHit[] | undefined {
+  const hit = searchCache.get(key);
+  if (!hit) return undefined;
+  // LRU：命中后移到队尾（Map 保持插入序，队首即最久未用）
+  searchCache.delete(key);
+  searchCache.set(key, hit);
+  return hit;
+}
+
+function searchCacheSet(key: string, value: SearchHit[]): void {
+  if (searchCache.size >= SEARCH_CACHE_MAX) {
+    const oldest = searchCache.keys().next().value;
+    if (oldest !== undefined) searchCache.delete(oldest);
+  }
+  searchCache.set(key, value);
+}
 
 // 注册全文检索路由。
 //   GET /api/search?q=关键词&source=&status=&type=  全文检索 + frontmatter 过滤
@@ -47,6 +73,23 @@ export function registerSearchRoute(app: FastifyInstance, vault: VaultService, d
     }
 
     try {
+      // 缓存键：查询条件 + vault 版本 + 索引同步时间戳（任一变化都意味着结果可能变）。
+      // revision 用 try/catch 获取：契约测试与降级部署的 vault 不提供版本号（getChangeRevision
+      // 抛错/缺失），此时退化为 0——键仍含索引同步时间戳，索引侧变化依旧生成新键。
+      let revision = 0;
+      try {
+        revision = vault.getChangeRevision();
+      } catch {
+        // 降级路径：走全库扫描的部署不推进版本号
+      }
+      const cacheKey = [
+        query.q ?? '', query.source ?? '', query.status ?? '', query.type ?? '',
+        revision, getIndexSyncInfo().syncedAt,
+      ].join('|');
+      const cached = searchCacheGet(cacheKey);
+      if (cached) {
+        return void reply.send({ hits: cached, total: cached.length, semanticEnabled: false, cached: true });
+      }
       // O1：有关键词时优先走 FTS5 索引（毫秒级）；纯过滤或索引异常回退全库扫描
       const indexed = dataDir
         ? await searchPagesIndexed(dataDir, vault, query.q || '', 20, {
@@ -60,6 +103,7 @@ export function registerSearchRoute(app: FastifyInstance, vault: VaultService, d
         status: query.status,
         type: query.type,
       });
+      searchCacheSet(cacheKey, hits);
       // T04073：本端点只做关键词召回，但必须如实回传 semanticEnabled=false——
       // 前端用同一字段判定「检索模式」，缺字段会让搜索页把关键词结果显示成语义已启用。
       reply.send({ hits, total: hits.length, semanticEnabled: false });
@@ -115,6 +159,9 @@ export function registerSearchRoute(app: FastifyInstance, vault: VaultService, d
         vault,
         isUsableEmbeddingConfig(body?.embedding) ? body.embedding : undefined,
       );
+      // 重建会整体替换索引内容，但 syncedAt（增量同步时间戳）不推进：
+      //   不清缓存会把「重建前」的结果继续返回给相同查询
+      searchCache.clear();
       reply.send({ status });
     } catch (err: unknown) {
       return void reply.code(500).send({
@@ -180,6 +227,8 @@ export function registerSearchRoute(app: FastifyInstance, vault: VaultService, d
     }
     try {
       await indexPage(dataDir, vault, rel, body?.embedding?.apiKey ? body.embedding : undefined);
+      // 单页索引内容已变，缓存里的旧召回可能漏掉新命中；键不含单页级时间戳，只能整体失效
+      searchCache.clear();
       reply.send({ ok: true, status: getIndexStatus(dataDir) });
     } catch (err: unknown) {
       return void reply.code(500).send({

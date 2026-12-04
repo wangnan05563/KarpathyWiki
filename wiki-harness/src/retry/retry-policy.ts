@@ -95,6 +95,26 @@ function readRetryAfterMs(err: unknown): number | null {
 // 服务端显式给出 retryAfterMs（429 Retry-After）时优先遵守；超过 maxDelayMs 直接抛，
 // 避免为了一个远期重试把整个请求挂死。
 // signal：用户主动停止时不重试——中止语义优先于网络自愈。
+/** 计算本次重试的等待时长；返回 null 表示不该再等（立即失败） */
+function nextDelayMs(err: unknown, attempt: number, config: RetryConfig): number | null {
+  const retryAfterMs = readRetryAfterMs(err);
+  if (retryAfterMs !== null) {
+    // 服务端显式给出的等待超过上限：与其把请求挂死，不如直接失败
+    return retryAfterMs > config.maxDelayMs ? null : retryAfterMs;
+  }
+  const exponentialDelay = Math.min(config.maxDelayMs, config.baseDelayMs * Math.pow(2, attempt));
+  return exponentialDelay + Math.random() * 1000;
+}
+
+/** 该错误是否值得重试：用户已停止 / retryOn 为空 / 类型未知都不重试 */
+function shouldRetry(err: unknown, config: RetryConfig, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return false;
+  // 空数组表示不重试任何错误（符合常见约定）
+  if (config.retryOn.length === 0) return false;
+  const errorType = classifyError(err);
+  return errorType !== 'unknown' && config.retryOn.includes(errorType);
+}
+
 export async function withRetry<T>(fn: () => Promise<T>, config: RetryConfig, signal?: AbortSignal): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
@@ -102,33 +122,10 @@ export async function withRetry<T>(fn: () => Promise<T>, config: RetryConfig, si
       return await fn();
     } catch (err) {
       lastError = err;
-
-      if (signal?.aborted) throw err;
-
-      // 空数组表示不重试任何错误（符合常见约定）
-      if (config.retryOn.length === 0) {
-        throw err;
-      }
-
-      const errorType = classifyError(err);
-      // errorType 为 'unknown' 或不在 retryOn 列表中时，不重试
-      // 类型守卫：先排除 'unknown' 再 includes，避免 TS 类型不兼容
-      if (errorType === 'unknown' || !config.retryOn.includes(errorType as Exclude<RetryableErrorType, 'unknown'>)) {
-        throw err;
-      }
-
-      if (attempt === config.maxRetries) break;
-
-      const retryAfterMs = readRetryAfterMs(err);
-      if (retryAfterMs !== null) {
-        if (retryAfterMs > config.maxDelayMs) throw err;
-        await new Promise(resolve => setTimeout(resolve, retryAfterMs));
-        continue;
-      }
-
-      const exponentialDelay = Math.min(config.maxDelayMs, config.baseDelayMs * Math.pow(2, attempt));
-      const jitter = Math.random() * 1000;
-      await new Promise(resolve => setTimeout(resolve, exponentialDelay + jitter));
+      if (!shouldRetry(err, config, signal) || attempt === config.maxRetries) throw err;
+      const delayMs = nextDelayMs(err, attempt, config);
+      if (delayMs === null) throw err;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
   throw lastError;

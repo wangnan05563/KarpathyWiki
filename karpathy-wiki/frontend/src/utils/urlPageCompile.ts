@@ -15,7 +15,8 @@ export interface UrlCompilePagesResult {
 export function buildUrlPageFileName(page: UrlCrawlPageSummary, index: number): string {
   const slug = (page.title || page.url)
     .replace(/[^\p{L}\p{N}_-]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
+    .replace(/-+$/, '')
     .slice(0, 48) || 'page';
   return `page-${String(index + 1).padStart(3, '0')}-${slug}.md`;
 }

@@ -2,7 +2,8 @@
 // 所有跨模块共享的接口集中在此，避免循环依赖
 
 export interface LLMConfig {
-  provider: 'glm' | 'qwen' | 'deepseek' | string;
+  // provider 是自由字符串：glm/qwen/deepseek 只是已知取值，宿主可接任意 OpenAI 兼容服务
+  provider: string;
   baseUrl: string;
   apiKey: string;
   model: string;

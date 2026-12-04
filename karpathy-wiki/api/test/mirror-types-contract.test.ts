@@ -26,7 +26,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
 const API_TYPES_PATH = path.join(REPO_ROOT, 'api', 'src', 'types.ts');
 const FE_TYPES_PATH = path.join(REPO_ROOT, 'frontend', 'src', 'types.ts');
-const REGISTRY_PATH = path.join(REPO_ROOT, 'docs', 'mirror-types.json');
+const REGISTRY_PATH = path.join(REPO_ROOT, '..', 'docs', 'mirror-types.json');
 
 const VERDICTS = ['aligned', 'frontend-superset', 'api-superset', 'unrelated'] as const;
 type Verdict = (typeof VERDICTS)[number];

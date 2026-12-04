@@ -46,8 +46,12 @@ function collectErrorChain(rawErr: unknown): { nodes: ErrorNode[]; causes: strin
       causes.push(current);
       break;
     }
-    if (typeof current !== 'object') {
+    if (typeof current === 'number' || typeof current === 'boolean' || typeof current === 'bigint' || typeof current === 'symbol') {
       causes.push(String(current));
+      break;
+    }
+    if (typeof current !== 'object') {
+      // 仅剩函数等不可序列化的值：不进入 cause 链，避免把 [object Object] 式字符串带进日志
       break;
     }
     nodes.push(current as ErrorNode);
@@ -101,6 +105,20 @@ function isHtmlErrorResponse(errMsg: string): boolean {
   return /<!DOCTYPE|<html[\s>]/i.test(errMsg);
 }
 
+/** 把未知类型压成一行可读文本：原语直出，对象走 JSON，避免把 [object Object] 写进日志。 */
+function describeUnknown(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint' || typeof value === 'symbol') {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '[unserializable]';
+  }
+}
+
 // 友好化 LLM 错误信息
 // 返回结构：{ friendly: 用户可读的简短提示, category: 错误类别, provider: 故障 provider }
 export function friendlyLlmError(rawErr: unknown): {
@@ -113,7 +131,7 @@ export function friendlyLlmError(rawErr: unknown): {
   const ownMessages = nodes
     .map((node) => (typeof node.message === 'string' ? node.message : ''))
     .filter((msg) => msg.length > 0);
-  const errMsg = ownMessages[0] || causes[0] || (rawErr === undefined ? '' : String(rawErr));
+  const errMsg = ownMessages[0] || causes[0] || describeUnknown(rawErr);
   // 特征匹配需要整条 cause 链：顶层可能只有 "fetch failed"。
   const combined = [...ownMessages, ...causes].join(' | ');
   const statusCode = extractStatusCode(root ?? {}, combined);

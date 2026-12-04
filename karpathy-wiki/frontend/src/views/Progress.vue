@@ -139,13 +139,13 @@ const headStatus = computed<{ text: string; tone: string }>(() => {
 // T04508：投递/续传由 store 发起（流归 store 持有），本页只负责请求级失败的 toast。
 // 为什么不 await：编译进行中的 UI 由 store 的状态驱动，等待会阻塞 onMounted 的后续分支
 function startCompileFlow(payload: IngestPayload) {
-  void store.runCompileStream(payload).then((fatal) => {
+  store.runCompileStream(payload).then((fatal) => {
     if (fatal) ElMessage.error('编译请求失败：' + fatal);
   });
 }
 
 function startResumeFlow(runId: string) {
-  void store.runResumeStream(runId).then((fatal) => {
+  store.runResumeStream(runId).then((fatal) => {
     if (fatal) ElMessage.error('恢复失败：' + fatal);
   });
 }
@@ -245,6 +245,43 @@ function handleSingleCancel() {
   ElMessage.info('已取消编译');
 }
 
+/** 挂载后的「继续/复位」决策：批量/单文件优先，其次按 jobId / runId 续订，都无则拉历史列表 */
+function resumeAfterMount(needResume: boolean): void {
+  if (store.isBatchMode && store.pendingBatchPayload && !store.isDone && store.isCompiling && !store.isCancelled) {
+    // 新一轮批量编译会覆盖旧快照，先清掉避免下次刷新又恢复上一批
+    clearBatchSnapshot();
+    store.batchInterrupted = false;
+    startCompileFlow(store.pendingBatchPayload);
+    return;
+  }
+  if (store.pendingPayload && !store.isDone && store.isCompiling && !store.isCancelled) {
+    clearBatchSnapshot();
+    startCompileFlow(store.pendingPayload);
+    return;
+  }
+  if (needResume && store.currentJobId) {
+    // T04550：刷新后按 jobId 重连，服务端从 lastSeq+1 回放断连窗口的事件
+    clearBatchSnapshot();
+    store.reconnectCompileJob();
+    return;
+  }
+  if (store.batchInterrupted && store.currentJobId) {
+    // T04550：批量作业没有 runId resume 通道，刷新后同样按 jobId 续订
+    store.reconnectCompileJob();
+    return;
+  }
+  if (needResume && store.currentRunId) {
+    // §优化方案3：切走时正在编译且记录了 runId → 调用 resume 接口恢复未完成的编译
+    // 为什么独立分支：runCompileStream 会重置状态从头开始，与 resume 语义冲突
+    clearBatchSnapshot();
+    startResumeFlow(store.currentRunId);
+    return;
+  }
+  // T04095：批量模式下内存（同会话切页）或快照（刷新重开）已有分组与统计，
+  // 原地展示既有进度，不再拉历史列表覆盖当前视图。
+  if (!store.isBatchMode) store.loadRuns();
+}
+
 onMounted(() => {
   bindScrollHost();
   // 加载 LLM 预设列表：编译失败时供用户快捷切换 provider
@@ -269,41 +306,8 @@ onMounted(() => {
   if (store.isDone && !needResume) {
     store.clearPersistedState();
   }
-  // 批量模式优先检测 pendingBatchPayload，否则检测单文件 pendingPayload
-  // 守卫逻辑（注意是 isCompiling 而非 !isCompiling）：
-  //   - 首次从 Ingest 切入：prepareBatchCompile/prepareCompile 已设置 isCompiling=true 表示"应该开始编译"，
-  //     此时 isCompiling=true → 发起 SSE 请求
-  //   - 编译进行中切走再切回：T04508 后这条路径由上面的 streamActive 早退拦掉，
-  //     不再走到这里（保留 !isCompiling 守卫是给「流已结束但没收到终止事件」的历史场景兜底）
-  //   - 编译完成/出错/取消后切回：isDone/errorMessage/isCancelled 任一为真 → 跳过
-  // 之前用 !isCompiling 是逻辑反向 bug：首次进入时 isCompiling=true 导致 !isCompiling=false，
-  //   startCompile 永远不会被调用，页面卡在"正在编译… 0/0 0%"
-  if (store.isBatchMode && store.pendingBatchPayload && !store.isDone && store.isCompiling && !store.isCancelled) {
-    // 新一轮批量编译会覆盖旧快照，先清掉避免下次刷新又恢复上一批
-    clearBatchSnapshot();
-    store.batchInterrupted = false;
-    startCompileFlow(store.pendingBatchPayload);
-  } else if (store.pendingPayload && !store.isDone && store.isCompiling && !store.isCancelled) {
-    clearBatchSnapshot();
-    startCompileFlow(store.pendingPayload);
-  } else if (needResume && store.currentJobId) {
-    // T04550：刷新后按 jobId 重连，服务端从 lastSeq+1 回放断连窗口的事件
-    clearBatchSnapshot();
-    store.reconnectCompileJob();
-  } else if (store.batchInterrupted && store.currentJobId) {
-    // T04550：批量作业没有 runId resume 通道，刷新后同样按 jobId 续订
-    store.reconnectCompileJob();
-  } else if (needResume && store.currentRunId) {
-    // §优化方案3：切走时正在编译且记录了 runId → 调用 resume 接口恢复未完成的编译
-    // 为什么独立分支：runCompileStream 会重置状态从头开始，与 resume 语义冲突
-    clearBatchSnapshot();
-    startResumeFlow(store.currentRunId);
-  } else if (store.isBatchMode) {
-    // T04095：内存（同会话切页）或快照（刷新重开）里已有批量进度，
-    // 原地展示既有分组与统计，不再拉历史列表覆盖当前视图。
-  } else {
-    store.loadRuns();
-  }
+  // 批量模式优先检测 pendingBatchPayload，否则检测单文件 pendingPayload；守卫语义见 resumeAfterMount
+  resumeAfterMount(needResume);
 });
 
 async function openLogDialog(run: RunSummary) {

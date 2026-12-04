@@ -48,7 +48,7 @@ export interface SearchFilter {
 // 不过 frontmatter 的维度永远进不了那一支）。
 type FilterDimension = 'source' | 'status' | 'type' | 'folder' | 'tags';
 /** 需要读 frontmatter 才能判定的维度（folder 只看路径，不必为它打开 YAML） */
-const FRONTMATTER_DIMENSIONS: FilterDimension[] = ['source', 'status', 'type', 'tags'];
+const FRONTMATTER_DIMENSIONS: ReadonlySet<FilterDimension> = new Set(['source', 'status', 'type', 'tags']);
 
 /** 调用方实际给出了哪些维度（空串/undefined 不算给出；`tags: []` 算给出但见下方语义分工） */
 function presentDimensions(filter?: SearchFilter): FilterDimension[] {
@@ -65,7 +65,7 @@ function presentDimensions(filter?: SearchFilter): FilterDimension[] {
 
 /** 这次检索是否需要读每页的 YAML 头 */
 export function needsFrontmatter(filter?: SearchFilter): boolean {
-  return presentDimensions(filter).some((d) => FRONTMATTER_DIMENSIONS.includes(d));
+  return presentDimensions(filter).some((d) => FRONTMATTER_DIMENSIONS.has(d));
 }
 
 /**
@@ -125,7 +125,8 @@ type ScanOutcome =
 // 于是命中页的摘要经常落在一句无关的过渡句上。锚点返回 -1 时（理论不可达：调用前已保证命中）回退 0。
 function buildSnippet(searchContent: string, lower: string, terms: string[], stats: TermStats): string {
   const anchor = pickAnchorIndex(lower, terms, stats);
-  const start = Math.max(0, (anchor >= 0 ? anchor : 0) - 30);
+  // anchor 为 -1（理论不可达）时 anchor - 30 为负，Math.max 自然回落 0
+  const start = Math.max(0, anchor - 30);
   return searchContent.slice(start, start + 120).replaceAll('\n', ' ');
 }
 

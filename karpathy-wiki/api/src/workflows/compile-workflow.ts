@@ -433,7 +433,7 @@ ${schema}
     rawPath,
     cache,
     rawContent,
-    generatedPagesRef,
+    { generatedPagesRef },
   );
 
   // FR-10-1: 编译成功完成后，对每个生成的页面追加 AI tag 建议
@@ -511,6 +511,15 @@ export async function persistResumedRunState(
 //
 // T03613：终态 done 事件作为生成器的**返回值**而不是队列里的一条事件——
 // 调用方（compileWorkflow）需要它才能在 tag 阶段之后统一收口；resume 直接透传。
+/** 桥接器的可选回调集合（可选参数收敛成一个对象，避免长参数列表）：
+ *  - generatedPagesRef：FR-10-1 传出本次生成的页面路径，供调用方追加 AI tag 建议
+ *    （为什么用 ref 参数：避免重构 generatedPages 内部逻辑，最小侵入式扩展）
+ *  - onRunResult：T04094 续传路径需要在拿到 RunResult 后回写 run-state，其他调用方可忽略 */
+interface BridgeOptions {
+  generatedPagesRef?: string[];
+  onRunResult?: (result: RunResult) => void | Promise<void>;
+}
+
 async function* bridgeHarnessToEvents(
   harnessConfig: HarnessConfig,
   vault: VaultService,
@@ -518,11 +527,7 @@ async function* bridgeHarnessToEvents(
   rawPath: string,
   cache: CompileCache | null,
   rawContent: string | null,
-  // FR-10-1: 传出本次生成的页面路径，供调用方追加 AI tag 建议
-  // 为什么用 ref 参数：避免重构 generatedPages 内部逻辑，最小侵入式扩展
-  generatedPagesRef?: string[],
-  // T04094：续传路径需要在拿到 RunResult 后回写 run-state，其他调用方可忽略
-  onRunResult?: (result: RunResult) => void | Promise<void>,
+  bridge?: BridgeOptions,
 ): AsyncGenerator<ProgressEvent, ProgressEvent, void> {
   // 事件队列：afterStep hook 推入，AsyncGenerator yield 出去。
   // finished 标志避免 generator 提前退出时 harness 仍在写队列导致事件丢失。
@@ -581,8 +586,8 @@ async function* bridgeHarnessToEvents(
               generatedPages.push(parsedArgs.path);
             }
             // FR-10-1: 同步推送到调用方 ref，用于编译末尾追加 AI tag 建议
-            if (generatedPagesRef && !generatedPagesRef.includes(parsedArgs.path)) {
-              generatedPagesRef.push(parsedArgs.path);
+            if (bridge?.generatedPagesRef && !bridge.generatedPagesRef.includes(parsedArgs.path)) {
+              bridge.generatedPagesRef.push(parsedArgs.path);
             }
           }
           // §12.3-8：记录技术日志（含 token 消耗，供事后性能分析）
@@ -696,8 +701,8 @@ async function* bridgeHarnessToEvents(
   await runPromise;
   // T04094：run 与 resume 都走这里，但只有 resume 需要回写（run 由 harness 自己保存）。
   // 放在事件排空之后：前端已收到终态，列表刷新能读到新状态。
-  if (runResult !== null && onRunResult) {
-    await onRunResult(runResult);
+  if (runResult !== null && bridge?.onRunResult) {
+    await bridge.onRunResult(runResult);
   }
   // then/catch 必然已写入 finalEvent（finally 只在其后运行）。兜底一条终态是边界保护：
   // SSE 侧收不到终态就会让前端假死在「运行中」，宁可显式报错也不能不发。
@@ -733,10 +738,11 @@ export async function* resumeCompileWorkflow(
     '',
     null,
     null,
-    undefined,
-    async (result) => {
-      stateWritten = true;
-      await persistResumedRunState(harnessConfig.stateStore, runId, result);
+    {
+      onRunResult: async (result) => {
+        stateWritten = true;
+        await persistResumedRunState(harnessConfig.stateStore, runId, result);
+      },
     },
   );
   if (!stateWritten && finalEvent.status === 'error') {

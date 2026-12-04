@@ -132,7 +132,8 @@ const icons: Record<TabKey, string> = {
              与 MobileQuery 的 open-me 同一先例，不引入 vue-router。 -->
         <MobileBrowse v-else-if="activeTab === 'browse'" :jump-path="vaultJump" @open-ingest="activeTab = 'ingest'" />
         <MobileIngest v-else-if="activeTab === 'ingest'" />
-        <MobileMe v-else-if="activeTab === 'me'" @open-feature="featureView = $event" />
+        <!-- PRD R-A1：完整功能清单里可直达的 Tab 项（问答/浏览/投递）经 open-tab 切回对应 Tab -->
+        <MobileMe v-else-if="activeTab === 'me'" @open-feature="featureView = $event" @open-tab="onTab" />
       </template>
       <MobileListen v-show="activeTab === 'listen' && !featureView" :visible="activeTab === 'listen' && !featureView" @open-ingest="onTab('ingest')" />
     </main>

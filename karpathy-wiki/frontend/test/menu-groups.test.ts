@@ -1,12 +1,12 @@
 // T02449：菜单分组配置与纯分组函数测试（PRD N1）
-// 覆盖：菜单完整性（15 项/key 唯一）/ 清理类相邻 / 分组顺序 / 组内保序 / 空组过滤 / 入参不可变
+// 覆盖：菜单完整性（16 项/key 唯一）/ 清理类相邻 / 分组顺序 / 组内保序 / 空组过滤 / 入参不可变
 import { describe, it, expect } from 'vitest';
 import { menuItems, menuGroupDefs, groupMenuItems, type MenuItem } from '../src/config/menu';
 
 describe('menuItems 完整性', () => {
-  it('共 15 项且 key 唯一', () => {
-    expect(menuItems).toHaveLength(15);
-    expect(new Set(menuItems.map((m) => m.key)).size).toBe(15);
+  it('共 16 项且 key 唯一', () => {
+    expect(menuItems).toHaveLength(16);
+    expect(new Set(menuItems.map((m) => m.key)).size).toBe(16);
   });
 
   it('每项 label/icon/permission 非空且 group 合法', () => {
@@ -28,9 +28,9 @@ describe('menuItems 完整性', () => {
     expect(knowledge[0]).toBe('dashboard');
   });
 
-  it('图标互斥：15 项图标全部不同（T02451 N7 回归）', () => {
+  it('图标互斥：16 项图标全部不同（T02451 N7 回归）', () => {
     // 历史坑：users 复用 about、skill 复用 config、dataclean 复用 cleanup，视觉重复
-    expect(new Set(menuItems.map((m) => m.icon)).size).toBe(15);
+    expect(new Set(menuItems.map((m) => m.icon)).size).toBe(16);
   });
 });
 

@@ -1182,13 +1182,29 @@ async function runHybridSearch(q: string): Promise<SearchResponse> {
   return data;
 }
 
+/** 搜索模式标签：混合检索按是否启用语义细分，过滤检索无可判定的模式 */
+function searchModeOf(viaHybrid: boolean, semanticEnabled: boolean): SearchMode {
+  if (!viaHybrid) return 'unknown';
+  return semanticEnabled ? 'hybrid' : 'keyword-only';
+}
+
+/** 取搜索结果：无过滤条件走语义混合检索，带过滤条件走目录检索端点 */
+async function fetchSearchPayload(
+  q: string,
+  hasFilter: boolean,
+): Promise<{ data: SearchResponse; viaHybrid: boolean }> {
+  if (q && !hasFilter) return { data: await runHybridSearch(q), viaHybrid: true };
+  const url = buildSearchUrl();
+  if (!url) throw new Error('无效搜索条件');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return { data: await res.json(), viaHybrid: false };
+}
+
 async function doSearch() {
   const seq = ++searchSeq;
   const q = searchQuery.value.trim();
-  const src = sourceFilter.value;
-  const st = statusFilter.value;
-  const tp = typeFilter.value;
-  const hasFilter = !!(src || st || tp);
+  const hasFilter = !!(sourceFilter.value || statusFilter.value || typeFilter.value);
   if (!q && !hasFilter) {
     showSearchResults.value = false;
     searchHits.value = [];
@@ -1198,21 +1214,10 @@ async function doSearch() {
   searching.value = true;
   showSearchResults.value = true;
   try {
-    let data: SearchResponse;
-    let viaHybrid = false;
-    if (q && !hasFilter) {
-      data = await runHybridSearch(q);
-      viaHybrid = true;
-    } else {
-      const url = buildSearchUrl();
-      if (!url) throw new Error('无效搜索条件');
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      data = await res.json();
-    }
+    const { data, viaHybrid } = await fetchSearchPayload(q, hasFilter);
     if (seq === searchSeq) {
       searchHits.value = data.hits ?? [];
-      searchMode.value = viaHybrid ? (data.semanticEnabled ? 'hybrid' : 'keyword-only') : 'unknown';
+      searchMode.value = searchModeOf(viaHybrid, !!data.semanticEnabled);
     }
   } catch (err) {
     if (seq === searchSeq) {
@@ -1581,6 +1586,14 @@ function hasUnsavedChanges(): boolean {
     : fileContent.value?.content ?? '';
   return editBuffer.value !== base;
 }
+
+// PRD R-E4：带未保存编辑的 Tab 路径集合，供 DocumentTabs 渲染圆点。
+// 编辑只发生在当前激活 Tab（切换前会征询放弃），因此集合最多含 activePath 一项。
+const dirtyTabPaths = computed<string[]>(() => {
+  if (mode.value !== 'knowledge') return [];
+  if (!editing.value || !hasUnsavedChanges()) return [];
+  return activePath.value ? [activePath.value] : [];
+});
 
 // 下载当前打开的文档（知识浏览→内容操作栏「下载」按钮）
 const downloading = ref(false);
@@ -2666,6 +2679,7 @@ onMounted(async () => {
             v-if="openTabs.length > 0"
             :tabs="sortedTabs"
             :active-path="activePath"
+            :dirty-paths="dirtyTabPaths"
             @switch="switchTab"
             @close="closeTab"
             @close-others="closeOthers"

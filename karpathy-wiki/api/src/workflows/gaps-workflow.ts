@@ -36,6 +36,9 @@ export type GapResult =
       isolated: string[];
       lowDensity: LowDensityCommunity[];
       unlinkedPairs: UnlinkedTagPair[];
+      // 可选：请求方用 maxPairs 限制返回条数时，给出截断前的真实总数，
+      // 让前端能显示「展示前 N 条 / 共 M 条」而不是误报总数。
+      truncated?: { unlinkedPairs: number };
     };
 
 export interface LowDensityCommunity {

@@ -469,7 +469,7 @@ function copyWithTextarea(text: string): boolean {
   } catch {
     copied = false;
   } finally {
-    document.body.removeChild(textarea);
+    textarea.remove();
   }
   return copied;
 }

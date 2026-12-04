@@ -18,6 +18,30 @@ let chain: Promise<unknown> = Promise.resolve();
 // 起跑/异常/取消各条路径上成对加减，漏一处就会把重启永久拦死。
 let inFlight = 0;
 
+// M4：编译队列观测。
+// 读接口（stats/graph/search/files）本就不经过 withCompileLock，不存在「被写锁阻塞」；
+// 多用户编译时读接口变慢的真实原因是 CPU/IO 竞争。把排队情况暴露到 /api/stats，
+// 才能用数据区分「锁排队」与「资源竞争」，也为日后按 vault 分片提供容量依据。
+export interface CompileQueueStats {
+  /** 正在执行的编译类任务数 */
+  running: number;
+  /** 已入队、尚未开始执行的任务数 */
+  queued: number;
+  /** 最近一个任务从入队到起跑的等待时长 */
+  lastWaitMs: number;
+  /** 进程内最长等待时长 */
+  maxWaitMs: number;
+  /** 累计起跑任务数与累计等待时长（可算平均排队） */
+  totalTasks: number;
+  totalWaitMs: number;
+}
+
+const queueStats = { running: 0, lastWaitMs: 0, maxWaitMs: 0, totalTasks: 0, totalWaitMs: 0 };
+
+export function getCompileQueueStats(): CompileQueueStats {
+  return { ...queueStats, queued: Math.max(0, inFlight - queueStats.running) };
+}
+
 export function queuedCompileCount(): number {
   return Math.max(0, inFlight - activeActivities().compile);
 }
@@ -52,7 +76,23 @@ export function withCompileLock<T>(task: () => Promise<T>): Promise<T> {
   // chain.then(run, run) 保证 run 在前一个完成后执行；
   // 第二个分支（前一个失败）同样执行，隔离前一个任务的异常，避免级联拒绝
   inFlight += 1;
-  const next = chain.then(run, run);
+  const enqueuedAt = Date.now();
+  // 起跑时先记账再执行：等待时长 = 从入队到真正拿到执行权的时间，
+  // 它是「锁排队」的度量；任务内部耗时属于资源竞争，不混入该值。
+  const timedRun = async (): Promise<T> => {
+    const waited = Date.now() - enqueuedAt;
+    queueStats.lastWaitMs = waited;
+    queueStats.maxWaitMs = Math.max(queueStats.maxWaitMs, waited);
+    queueStats.totalWaitMs += waited;
+    queueStats.totalTasks += 1;
+    queueStats.running += 1;
+    try {
+      return await run();
+    } finally {
+      queueStats.running -= 1;
+    }
+  };
+  const next = chain.then(timedRun, timedRun);
   // 更新 chain 为本次任务的完成态，后续请求将继续排队
   // 计数在下一环扣减而不是调用方 finally：保证「任务已结束」先于「下一个任务起跑」被观测到
   chain = next.then(

@@ -12,7 +12,7 @@
 //
 // 各 P0 的专项单测（graph-top-n / health-list-governance / help-doc-path-align / tunnel-self-check-ui /
 // terminology-single-source / dataclean-scope-and-table / useHashView 等）仍然有效，本文件是其上的总闸门；
-// 逐条验收标准与实测证据见 docs/wiki三期/04-P0需求回归测试报告.md。
+// 逐条验收标准与实测证据见 docs/evidence/releases/wiki-phase-3-release-record.md。
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -117,12 +117,12 @@ function primaryButtonsWithoutText(file: string): Array<{ line: number; attrs: s
   return hits;
 }
 
-describe('P0-1 [N2/REQ-001] 侧栏分组与 15 项全项可达', () => {
-  it('菜单单一来源：15 项 / key 唯一 / 分组渲染不丢项', () => {
-    expect(menuItems).toHaveLength(15);
-    expect(new Set(menuItems.map((m) => m.key)).size).toBe(15);
+describe('P0-1 [N2/REQ-001] 侧栏分组与 16 项全项可达', () => {
+  it('菜单单一来源：16 项 / key 唯一 / 分组渲染不丢项', () => {
+    expect(menuItems).toHaveLength(16);
+    expect(new Set(menuItems.map((m) => m.key)).size).toBe(16);
     const groups = groupMenuItems(menuItems, menuGroupDefs);
-    expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(15);
+    expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(16);
   });
 
   it('溢出时有「还有 N 项」下行提示与滚动动作，不靠用户自己发现滚动条', () => {
@@ -169,7 +169,7 @@ describe('P0-2 [N4/REQ-003] URL hash 与视图状态同步', () => {
     expect(app).toMatch(/applyHashView/);
   });
 
-  it('菜单 key 与 hash 视图名同源：15 项都能写成 #/<key> 并解析回来', () => {
+  it('菜单 key 与 hash 视图名同源：16 项都能写成 #/<key> 并解析回来', () => {
     for (const m of menuItems) {
       expect(parseHashView(formatViewHash(m.key))).toBe(m.key);
     }
@@ -283,7 +283,8 @@ describe('P0-7 [X6·L1·P1/REQ-014+REQ-038] 跨视图数据一致性', () => {
     const dash = readSrc('views/Dashboard.vue');
     const dc = readSrc('views/DataClean.vue');
     expect(dash).toMatch(/apiFetch\(`\$\{API_BASE\}\/stats`\)/);
-    expect(dc).toMatch(/apiFetch\(`\$\{API_BASE\}\/data-clean\/pages`\)/);
+    // fields=lean 等查询参数是取数口径的一部分，断言只锁权威端点路径本身
+    expect(dc).toMatch(/apiFetch\(`\$\{API_BASE\}\/data-clean\/pages(\?[^`]*)?`\)/);
     const copy = /'entities'\s*,\s*'concepts'/;
     expect(dash).not.toMatch(copy);
     expect(dc).not.toMatch(copy);
@@ -537,7 +538,7 @@ describe('P0-13 [A1/REQ-008] 默认口令不再明文暴露', () => {
 
 describe('P0-14 [X1/REQ-029] 术语单一来源（与 9.1 守护联动）', () => {
   it('术语表存在，且 15 个菜单实名全部进表', () => {
-    const glossaryPath = path.join(REPO, 'docs', '术语表.md');
+    const glossaryPath = path.join(REPO, '..', 'docs', 'glossary.md');
     expect(fs.existsSync(glossaryPath), `术语表缺失：${glossaryPath}`).toBe(true);
     const glossary = fs.readFileSync(glossaryPath, 'utf8');
     for (const m of menuItems) {

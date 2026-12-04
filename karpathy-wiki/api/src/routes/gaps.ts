@@ -32,10 +32,21 @@ export function registerGapsRoute(
   app.get('/api/graph/gaps', {
     // 只读 GET，与 graph/stats/files 同档位 300 req/min
     config: { rateLimit: { max: 300, timeWindow: '1 minute' } },
-  }, async (_request: FastifyRequest, reply: FastifyReply) => {
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const minPages = config.graph?.minPages ?? 20;
       const result = await detectGaps(vault, minPages);
+      // 可选截断：大库里 unlinkedPairs 可达数百条（响应 100KB+），前端面板一次只渲染有限条。
+      // 默认 0 = 全量，保持既有调用方（无参）行为不变；截断时附 truncated 便于前端标注总数。
+      const rawMaxPairs = Number((request.query as { maxPairs?: unknown } | undefined)?.maxPairs ?? 0);
+      const maxPairs = Number.isFinite(rawMaxPairs) && rawMaxPairs > 0 ? Math.floor(rawMaxPairs) : 0;
+      if (maxPairs > 0 && result.status === 'ok' && result.unlinkedPairs.length > maxPairs) {
+        return void reply.send({
+          ...result,
+          unlinkedPairs: result.unlinkedPairs.slice(0, maxPairs),
+          truncated: { unlinkedPairs: result.unlinkedPairs.length },
+        });
+      }
       return void reply.send(result);
     } catch (err: unknown) {
       reply.code(500).send({ error: err instanceof Error ? err.message : String(err) });

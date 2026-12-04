@@ -44,6 +44,14 @@ describe('帮助文档与代码同源：菜单/页签实名（T02784）', () => 
     }
   });
 
+  it('反向覆盖：除帮助文档自身外，每个菜单都有对应章节（四期新增 publish 后补的守护）', () => {
+    const sectionIds = new Set(DOC_SECTIONS.map((s) => s.id));
+    for (const m of menuItems) {
+      if (m.key === 'help') continue;
+      expect(sectionIds.has(m.key), `菜单「${m.label}」（${m.key}）应有帮助文档章节`).toBe(true);
+    }
+  });
+
   it('每个直达按钮的 view 是真实菜单、tab 是真实配置页签', () => {
     const tabNames = new Set<string>(CONFIG_TAB_GROUPS.flatMap((g) => g.tabs.map((t) => t.name)));
     for (const s of DOC_SECTIONS) {
@@ -168,6 +176,6 @@ describe('帮助文档与代码同源：手抄回归守护（T02784）', () => {
       if (!label) continue;
       expect(modSrc.includes(`title: '${label}'`), `章节 #${key} 的菜单实名「${label}」被手抄回字面量`).toBe(false);
     }
-    expect(handCopiedTitles.length, 'menuLabel 提供的章节标题数应不少于 13').toBeGreaterThanOrEqual(13);
+    expect(handCopiedTitles.length, 'menuLabel 提供的章节标题数应不少于 14').toBeGreaterThanOrEqual(14);
   });
 });

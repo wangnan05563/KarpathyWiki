@@ -34,6 +34,12 @@ if (Test-Path $EnvFile) {
     Write-Host "[警告] 未找到 .env 文件，API Key 可能缺失。若问答报错请先运行 .\scripts\install.ps1" -ForegroundColor Yellow
 }
 
+# libuv 线程池大小：登录 PBKDF2 哈希与全部 fs 操作共享该池（默认 4 线程）。
+# 压测显示 4 线程下 10 并发登录即出现 300ms+ 排队，登录风暴还会连带拖慢读接口；
+# 16 线程可让哈希与文件 I/O 并行（4 核机器亦无明显收益衰减）。
+# 必须在 Node 启动前设置：进程启动后再改无效。.env 已配置时尊重用户值。
+if (-not $env:UV_THREADPOOL_SIZE) { $env:UV_THREADPOOL_SIZE = '16' }
+
 # Windows PowerShell 可能禁止执行 pnpm.ps1/npm.ps1；显式使用 .cmd 入口。
 $PnpmCommand = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
 $NpmCommand = Get-Command npm.cmd -ErrorAction SilentlyContinue

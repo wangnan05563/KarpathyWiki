@@ -217,6 +217,47 @@ function isNetworkError(e: unknown): boolean {
   return false;
 }
 
+/** 3s 后把 latest 回退成 idle，让按钮恢复可点击；仅在仍是 latest 时回退，避免覆盖 newer/error 终态 */
+function scheduleIdleReset(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (updateState.value.kind === 'latest') updateState.value = { kind: 'idle' };
+  }, 3000);
+}
+
+/** 把检查结果落到 updateState：有新版本 → newer；否则按 updateOffKind 区分未启用/检查失败/最新 */
+function applyUpdatePayload(data: Record<string, any>): void {
+  if (data.has_update) {
+    updateState.value = {
+      kind: 'newer',
+      url: data.release_url || '',
+      latest: data.latest || '',
+      // 后端启用远端 manifest 时才携带 downloadUrl/sha256；未携带则回退"打开 release 页"
+      downloadUrl: data.download_url || '',
+      sha256: data.sha256 || '',
+    };
+    return;
+  }
+  // T04568：本地分支不是「已是最新」。未启用时保持常显提示，避免用户误以为
+  // 已检查过且最新；远端回退单独提示检查失败（旧行为同样会误显示「已是最新」）。
+  const off = updateOffKind(data.source, data.reason);
+  if (off === 'check-failed') {
+    updateState.value = {
+      kind: 'check-failed',
+      errorKind: typeof data.error_kind === 'string' ? data.error_kind : undefined,
+      detail: typeof data.error_detail === 'string' ? data.error_detail : '',
+    };
+    return;
+  }
+  if (off) {
+    updateState.value = { kind: 'disabled', reason: off };
+    return;
+  }
+  updateState.value = { kind: 'latest' };
+  scheduleIdleReset();
+}
+
 // 检查更新：自动/手动共用，避免重复代码
 async function performCheck() {
   if (isChecking) return; // 防止自动+手动并发
@@ -225,41 +266,7 @@ async function performCheck() {
   try {
     const res = await apiFetch(`${API_BASE}/about/check-update`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (data.has_update) {
-      updateState.value = {
-        kind: 'newer',
-        url: data.release_url || '',
-        latest: data.latest || '',
-        // 后端启用远端 manifest 时才携带 downloadUrl/sha256；未携带则回退"打开 release 页"
-        downloadUrl: data.download_url || '',
-        sha256: data.sha256 || '',
-      };
-    } else {
-      // T04568：本地分支不是「已是最新」。未启用时保持常显提示，避免用户误以为
-      // 已检查过且最新；远端回退单独提示检查失败（旧行为同样会误显示「已是最新」）。
-      const off = updateOffKind(data.source, data.reason);
-      if (off === 'check-failed') {
-        updateState.value = {
-          kind: 'check-failed',
-          errorKind: typeof data.error_kind === 'string' ? data.error_kind : undefined,
-          detail: typeof data.error_detail === 'string' ? data.error_detail : '',
-        };
-      } else if (off) {
-        updateState.value = { kind: 'disabled', reason: off };
-      } else {
-        updateState.value = { kind: 'latest' };
-        // 3s 后自动回 idle，让按钮恢复可点击
-        if (idleTimer) clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => {
-          idleTimer = null;
-          // 仅在当前为 latest 时回退，避免覆盖 newer/error 终态
-          if (updateState.value.kind === 'latest') {
-            updateState.value = { kind: 'idle' };
-          }
-        }, 3000);
-      }
-    }
+    applyUpdatePayload(await res.json());
   } catch (e) {
     updateState.value = { kind: 'error', reason: isNetworkError(e) ? 'network' : 'server' };
   } finally {

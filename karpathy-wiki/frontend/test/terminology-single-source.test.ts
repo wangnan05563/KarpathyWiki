@@ -4,7 +4,7 @@ import path from 'node:path';
 import { MOBILE_TABS } from '../src/config/mobileTabs';
 
 // T02475（PRD X1 / N5 / I6 / Q8 / G3 / H6 / D2x）：术语表落地后的守护用例。
-// docs/术语表.md 是单一可信源，本用例把「禁用别名」变成可执行规则——
+// docs/glossary.md 是单一可信源，本用例把「禁用别名」变成可执行规则——
 // 任何新文案把「页面」写回「笔记/文档」、把「共享 AI」写成「共享AI」、
 // 或把内部枚举/英文 loading 词直接端给用户，都在这里失败，而不是等下一轮 UX 评审重新发现。
 //
@@ -16,8 +16,8 @@ import { MOBILE_TABS } from '../src/config/mobileTabs';
 
 const SRC_DIR = path.resolve(__dirname, '../src');
 const API_SRC_DIR = path.resolve(__dirname, '../../api/src');
-const DOC_PATH = path.resolve(__dirname, '../../docs/术语表.md');
-const BANS_PATH = path.resolve(__dirname, '../../docs/terminology-bans.json');
+const DOC_PATH = path.resolve(__dirname, '../../../docs/glossary.md');
+const BANS_PATH = path.resolve(__dirname, '../../../docs/terminology-bans.json');
 // 豁免登记里的路径相对各自 src，两侧守护都要能解析对方那一侧的登记（写错一侧就是死豁免）
 const SIDE_ROOTS: Record<string, string> = { frontend: SRC_DIR, api: API_SRC_DIR };
 

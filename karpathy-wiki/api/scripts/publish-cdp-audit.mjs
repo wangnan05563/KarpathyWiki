@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const CDP = 'http://127.0.0.1:9222';
-const outDir = path.resolve(process.env.AUDIT_OUT || 'docs/evidence/publishing-3.1');
+const outDir = path.resolve(process.env.AUDIT_OUT || '../../docs/evidence/publishing-3.1');
 mkdirSync(outDir, { recursive: true });
 const axeSource = readFileSync(process.env.AXE_PATH || 'C:/Users/hspcadmin/AppData/Local/Temp/axe.min.js', 'utf8');
 

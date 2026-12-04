@@ -1,10 +1,10 @@
 ﻿import type { FastifyInstance } from 'fastify';
-import type { AppConfig } from '../types.js';
+import type { AppConfig, PageQualityScore } from '../types.js';
 import { VaultService } from '../vault/vault-service.js';
 import { scanVault, archiveFiles, fixFrontmatter, mergeDuplicatePages, deleteFiles, precheckVault, batchRename, batchDedupPages } from '../data-clean/quality-scanner.js';
 import { deduplicatePages } from '../data-clean/dedup-engine.js';
 // T02797：子目录中的页面（存量错位页隐身）——检测只读、归位是破坏性动作
-import { detectMisplacedPages, detectMisplacedPagesCached, promoteMisplacedPages } from '../data-clean/misplaced-pages.js';
+import { detectMisplacedPagesCached, promoteMisplacedPages } from '../data-clean/misplaced-pages.js';
 import { analyzeVaultForCleanup } from '../data-clean/ai-analysis-workflow.js';
 import { compareFiles, isValidVaultPath } from '../data-clean/diff-engine.js';
 import { SchedulerManager } from '../data-clean/scheduler-manager.js';
@@ -12,16 +12,39 @@ import { type IsolationGuards, createIsolationGuards } from '../middleware/auth.
 
 let scheduler: SchedulerManager | null = null;
 
+// 精简视图：字段集与前端 DataClean 表格的列一一对应（见 frontend/src/views/DataClean.vue）。
+// issues 保留完整结构：前端用它里面的 code 判定「读取失败」分类。
+function toLeanPage(page: PageQualityScore) {
+  return {
+    path: page.path,
+    title: page.title,
+    qualityScore: page.qualityScore,
+    metadata: {
+      wordCount: page.metadata.wordCount,
+      internalLinks: page.metadata.internalLinks,
+      directory: page.metadata.directory,
+      hasFrontmatter: page.metadata.hasFrontmatter,
+    },
+    issues: page.issues,
+  };
+}
+
 export function registerDataCleanRoute(app: FastifyInstance, vault: VaultService, guards: IsolationGuards = createIsolationGuards()): void {
   if (!scheduler) {
     scheduler = new SchedulerManager(vault.getVaultPath());
     void scheduler.load(); // Fire-and-forget initial load
   }
 
-  app.get('/api/data-clean/pages', async (_req, reply) => {
+  app.get('/api/data-clean/pages', async (req, reply) => {
     try {
       const pages = await scanVault(vault);
-      return void reply.send(pages);
+      // ?fields=lean：只返回前端表格实际消费的字段。
+      // 为什么需要：250 页时完整结构约 150KB，其中 category（6 个固定值）与 suggestions
+      //   前端从不读取；metadata 也只用到 4 个字段。默认（不带参数）保持完整结构，
+      //   导出脚本/测试等既有调用方不受影响。
+      const lean = (req.query as { fields?: string } | undefined)?.fields === 'lean';
+      if (!lean) return void reply.send(pages);
+      return void reply.send(pages.map(toLeanPage));
     } catch (err) {
       return void reply.code(500).send({ error: err instanceof Error ? err.message : String(err) });
     }

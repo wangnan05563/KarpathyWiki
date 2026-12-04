@@ -62,6 +62,8 @@ interface GapData {
   isolated: string[];
   lowDensity: GapCommunity[];
   unlinkedPairs: GapPair[];
+  // 后端按 maxPairs 截断时给出截断前总数，用于标注「展示前 N 条 / 共 M 条」
+  truncated?: { unlinkedPairs: number };
 }
 
 // §12.3-2 大节点降级：节点数超过阈值时切换为高性能模式
@@ -692,7 +694,7 @@ function handleContextMenuKeydown(event: KeyboardEvent) {
     closeContextMenu(false);
     return;
   }
-  let next = index;
+  let next: number;
   if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length;
   else if (event.key === 'ArrowUp') next = index <= 0 ? items.length - 1 : index - 1;
   else if (event.key === 'Home') next = 0;
@@ -734,7 +736,9 @@ async function loadGaps() {
   gapInsufficient.value = null;
   try {
     const signal = requestTimeoutSignal(PANEL_REQUEST_TIMEOUT_MS);
-    const res = await apiFetch(`${API_BASE}/graph/gaps`, signal ? { signal } : undefined);
+    // maxPairs：大库同标签未双链对可达数百条（响应 100KB+），面板一次渲染不完，
+    // 只取前 200 条并以 truncated 标注总数，显著降低该接口的序列化与传输成本。
+    const res = await apiFetch(`${API_BASE}/graph/gaps?maxPairs=200`, signal ? { signal } : undefined);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (data.status === 'insufficient-data') {
@@ -1375,7 +1379,10 @@ watch(loading, () => {
           <div v-if="gapData.unlinkedPairs.length" class="gap-section">
             <div class="gap-section-title">
               同标签缺双链
-              <span class="gap-count">{{ gapData.unlinkedPairs.length }}</span>
+              <span
+                class="gap-count"
+                :title="gapData.truncated ? `共 ${gapData.truncated.unlinkedPairs} 条，仅展示前 ${gapData.unlinkedPairs.length} 条` : undefined"
+              >{{ gapData.unlinkedPairs.length }}<template v-if="gapData.truncated">/{{ gapData.truncated.unlinkedPairs }}</template></span>
             </div>
             <div v-for="(pair, i) in gapData.unlinkedPairs" :key="i" class="gap-pair">
               <div class="gap-pair-names">{{ shortName(pair.pathA) }} ↔ {{ shortName(pair.pathB) }}</div>

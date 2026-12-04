@@ -25,6 +25,10 @@ const FULL_TEXT =
   '这是一个用于性能测试的模拟回答。它会被切分成若干片段，通过 SSE 逐片下发给调用方，' +
   '用以模拟真实大模型流式输出的行为，从而压测后端在长连接、背压与并发场景下的表现。';
 
+// tag-suggest 工作流要求 LLM 返回 {"ai_tags":[...]}；mock 必须按提示词契约应答，
+// 否则会以 500（JSON 解析失败）伪装成服务缺陷。
+const TAG_JSON = '{"ai_tags":["性能测试","知识库","压测"]}';
+
 function readBody(req) {
   return new Promise((resolve) => {
     let data = '';
@@ -56,16 +60,18 @@ function handleCompletions(req, res) {
     } catch {
       /* ignore */
     }
+    const wantsTagJson = JSON.stringify(body.messages ?? '').includes('ai_tags');
 
     if (!stream) {
       // non-stream JSON response
+      const content = wantsTagJson ? TAG_JSON : FULL_TEXT;
       const payload = JSON.stringify({
         id: 'mock-' + Date.now(),
         object: 'chat.completion',
         created: Math.floor(Date.now() / 1000),
         model: body.model || 'mock',
-        choices: [{ index: 0, message: { role: 'assistant', content: FULL_TEXT }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 10, completion_tokens: FULL_TEXT.length, total_tokens: 10 + FULL_TEXT.length },
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: content.length, total_tokens: 10 + content.length },
       });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',

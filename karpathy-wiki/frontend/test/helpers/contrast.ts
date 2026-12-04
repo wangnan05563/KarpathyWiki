@@ -51,7 +51,7 @@ export function parseDecls(css: string): Map<string, string> {
 
 /** :root 兜底主题 + styles/themes/ 下每个主题；主题未声明的 token 回落 :root（与浏览器一致） */
 export function loadThemes(opts: { mobileSkins?: boolean } = {}): ThemeTokens[] {
-  const rootDecl = parseDecls(stripComments(readFileSync(STYLE_CSS, 'utf8')).match(/:root\s*\{([\s\S]*?)\n\}/)![1]);
+  const rootDecl = parseRootDecls();
   const themes: ThemeTokens[] = [{ name: 'default(:root)', decls: new Map(rootDecl) }];
   const files = readdirSync(THEMES_DIR).filter((f) => f.endsWith('.css') && f !== 'index.css').sort();
   for (const f of files) {
@@ -119,9 +119,12 @@ export function loadMobileThemes(): ThemeTokens[] {
   ];
 }
 
-/** :root 兜底主题的声明（loadThemes() 第一项用的同一份解析） */
+/** :root 兜底主题的声明，按 main.ts 的导入顺序合并 style.css → tokens.css */
 export function parseRootDecls(): Map<string, string> {
-  return parseDecls(stripComments(readFileSync(STYLE_CSS, 'utf8')).match(/:root\s*\{([\s\S]*?)\n\}/)![1]);
+  return mergeDecls(
+    blockDecls(readFileSync(STYLE_CSS, 'utf8'), ':root'),
+    blockDecls(readFileSync(TOKENS_CSS, 'utf8'), ':root'),
+  );
 }
 
 /**

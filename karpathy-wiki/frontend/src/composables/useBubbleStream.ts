@@ -24,6 +24,13 @@ import {
 
 export type BubbleStatus = 'idle' | 'running' | 'done' | 'timeout' | 'error' | 'interrupted';
 
+/** turn_end 的 outcome → 气泡终态（表驱动，避免嵌套三元） */
+const OUTCOME_STATUS: Record<'ok' | 'error' | 'interrupted', BubbleStatus> = {
+  ok: 'done',
+  error: 'error',
+  interrupted: 'interrupted',
+};
+
 export interface BubbleStreamOptions {
   /** 滑动窗口空闲超时：连续 N ms 没读到任何字节即视为断流，默认 20s */
   idleTimeoutMs?: number;
@@ -139,7 +146,7 @@ export function useBubbleStream(options: BubbleStreamOptions = {}): BubbleStream
 
     if (event.type === 'turn_end') {
       finished = true;
-      status.value = event.outcome === 'ok' ? 'done' : event.outcome === 'error' ? 'error' : 'interrupted';
+      status.value = OUTCOME_STATUS[event.outcome ?? 'interrupted'];
       clearAllTimers();
     } else if (event.type === 'turn_error') {
       finished = true;
@@ -177,6 +184,26 @@ export function useBubbleStream(options: BubbleStreamOptions = {}): BubbleStream
         }
       }
     }
+  }
+
+  /** 断流后的一次决策：超时/续传用尽/未提供 resume 时收口并返回 null，否则取新 Response */
+  async function nextResume(
+    turnId: string,
+    usedResumes: number,
+  ): Promise<Response | null> {
+    if (currentStatus() === 'timeout') {
+      finalize('interrupted', '响应超时，已保留已生成内容');
+      return null;
+    }
+    if (usedResumes >= maxResume || !options.resume) {
+      finalize('interrupted', '连接中断，已保留已生成内容');
+      return null;
+    }
+    // 退避随次数线性增长：usedResumes 是本轮已用次数，本次等待乘 (n+1) 与历史口径一致
+    await delay(RESUME_BACKOFF_MS * (usedResumes + 1));
+    const next = await options.resume(turnId, state.last);
+    if (!next) finalize('interrupted', '连接中断，已保留已生成内容');
+    return next;
   }
 
   async function start(
@@ -219,21 +246,8 @@ export function useBubbleStream(options: BubbleStreamOptions = {}): BubbleStream
 
         if (finished || userAborted) break;
         // 流结束但没收到 turn_end：能续传就先续传，否则按断流收口
-        if (currentStatus() === 'timeout') {
-          finalize('interrupted', '响应超时，已保留已生成内容');
-          break;
-        }
-        if (resumeCount >= maxResume || !options.resume) {
-          finalize('interrupted', '连接中断，已保留已生成内容');
-          break;
-        }
+        current = await nextResume(turnId, resumeCount);
         resumeCount += 1;
-        await delay(RESUME_BACKOFF_MS * resumeCount);
-        current = await options.resume(turnId, state.last);
-        if (!current) {
-          finalize('interrupted', '连接中断，已保留已生成内容');
-          break;
-        }
       }
 
       if (!finished && currentStatus() === 'running') {

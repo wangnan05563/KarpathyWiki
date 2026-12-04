@@ -30,6 +30,11 @@ $NodeExe = Resolve-NodeExe -Config $Config
 # 将 node.exe 所在目录加入 PATH 头部，让后续 pnpm/npm 自动找到指定版本
 if ($NodeExe) { Invoke-WithNodePath -NodeExePath $NodeExe }
 
+# libuv 线程池大小：登录 PBKDF2 哈希与全部 fs 操作共享该池（默认 4 线程）。
+# 压测显示 4 线程下 10 并发登录即出现 300ms+ 排队，登录风暴还会连带拖慢读接口。
+# 必须在 Node 启动前设置：进程启动后再改无效。.env 已配置时尊重用户值。
+if (-not $env:UV_THREADPOOL_SIZE) { $env:UV_THREADPOOL_SIZE = '16' }
+
 # ============================================================
 # [1/4] 清理旧进程：通过端口扫描杀掉占用 API/Web 端口的进程
 # 对标闲鱼start-service.bat [1/4] 逻辑

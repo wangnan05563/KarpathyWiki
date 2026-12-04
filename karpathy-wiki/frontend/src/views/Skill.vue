@@ -103,9 +103,9 @@ const hasActiveFilters = computed(
 );
 
 const filteredEmptyDesc = computed(() =>
-  formatFilter.value !== 'all'
-    ? '当前格式筛选没有结果，清空筛选后可查看全部技能'
-    : '换个关键词，或清空筛选查看全部技能',
+  formatFilter.value === 'all'
+    ? '换个关键词，或清空筛选查看全部技能'
+    : '当前格式筛选没有结果，清空筛选后可查看全部技能',
 );
 
 function clearFilters(): void {

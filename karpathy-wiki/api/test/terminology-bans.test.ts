@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '../..');
 const SRC_DIR = path.join(REPO_ROOT, 'api', 'src');
-const BANS_PATH = path.join(REPO_ROOT, 'docs', 'terminology-bans.json');
-const DOC_PATH = path.join(REPO_ROOT, 'docs', '术语表.md');
+const BANS_PATH = path.join(REPO_ROOT, '..', 'docs', 'terminology-bans.json');
+const DOC_PATH = path.join(REPO_ROOT, '..', 'docs', 'glossary.md');
 const CONFIG_TABS_PATH = path.join(REPO_ROOT, 'frontend', 'src', 'utils', 'configTabs.ts');
 
 interface LineExempt {

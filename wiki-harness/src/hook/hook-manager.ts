@@ -18,8 +18,8 @@ import type {
 //     interceptToolResult，可改写或短路，对齐 DeepSeek Harness 的事件瀑布。
 export class HookManager {
   constructor(
-    private notifications: Partial<Hooks>,
-    private interceptors: Partial<Interceptors> = {},
+    private readonly notifications: Partial<Hooks>,
+    private readonly interceptors: Partial<Interceptors> = {},
   ) {}
 
   // ---- 通知式 hooks（保持与现有集成层契约不变）----

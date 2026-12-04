@@ -81,25 +81,24 @@ export function extractTitleAndSnippet(
   return { title, snippet };
 }
 
-// 对命中页求一跳邻居（排除命中页自身），按「共同链接的命中页数」降序、路径升序稳定排序，
-// 再按条数/单页/总量三重上限截断。单页读失败直接跳过，不阻断问答。
-export async function expandNeighbors(
-  vault: VaultService,
-  hitPaths: string[],
-  config?: QueryGraphExpandConfig,
-): Promise<NeighborHit[]> {
-  const limits = resolveGraphExpandLimits(config);
-  if (!limits.enabled || hitPaths.length === 0) return [];
+interface LinkGraphLike {
+  edges: ReadonlyArray<{ from: string; to: string }>;
+}
 
-  const hitSet = new Set(hitPaths);
-  const graph = await vault.buildLinkGraph();
+interface NeighborCandidate {
+  out: boolean;
+  back: boolean;
+  hits: Set<string>;
+}
 
-  // key=邻居路径；hits 记录它连到了多少个不同命中页（链接权重），out/back 记录方向
-  const candidates = new Map<string, { out: boolean; back: boolean; hits: Set<string> }>();
-  const record = (path: string) => {
+/** 收集一跳邻居：命中页出链指向的页面记 out，指向命中页的页面记 back；
+ *  hits 记录它连到了多少个不同命中页（链接权重），命中页自身不计入。 */
+function collectNeighborCandidates(graph: LinkGraphLike, hitSet: Set<string>): Map<string, NeighborCandidate> {
+  const candidates = new Map<string, NeighborCandidate>();
+  const record = (path: string): NeighborCandidate => {
     const existing = candidates.get(path);
     if (existing) return existing;
-    const created = { out: false, back: false, hits: new Set<string>() };
+    const created: NeighborCandidate = { out: false, back: false, hits: new Set<string>() };
     candidates.set(path, created);
     return created;
   };
@@ -114,38 +113,51 @@ export async function expandNeighbors(
       rec.hits.add(edge.to);
     }
   }
+  return candidates;
+}
 
-  const ranked = [...candidates.entries()].sort((a, b) => {
-    const byWeight = b[1].hits.size - a[1].hits.size;
-    if (byWeight !== 0) return byWeight;
-    return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
-  });
+/** 排序口径：共同链接的命中页数降序，同权重按路径升序（稳定） */
+function byWeightThenPath(a: [string, NeighborCandidate], b: [string, NeighborCandidate]): number {
+  const byWeight = b[1].hits.size - a[1].hits.size;
+  if (byWeight !== 0) return byWeight;
+  return Number(a[0] > b[0]) - Number(a[0] < b[0]);
+}
+
+/** 链接方向归一：两个方向都有记 both，否则按单一方向 */
+function viaOf(rec: NeighborCandidate): NeighborVia {
+  if (rec.out && rec.back) return 'both';
+  return rec.out ? 'outlink' : 'backlink';
+}
+
+// 对命中页求一跳邻居（排除命中页自身），按「共同链接的命中页数」降序、路径升序稳定排序，
+// 再按条数/单页/总量三重上限截断。单页读失败直接跳过，不阻断问答。
+export async function expandNeighbors(
+  vault: VaultService,
+  hitPaths: string[],
+  config?: QueryGraphExpandConfig,
+): Promise<NeighborHit[]> {
+  const limits = resolveGraphExpandLimits(config);
+  if (!limits.enabled || hitPaths.length === 0) return [];
+
+  const hitSet = new Set(hitPaths);
+  const candidates = collectNeighborCandidates(await vault.buildLinkGraph(), hitSet);
+  const ranked = [...candidates.entries()].sort(byWeightThenPath);
 
   const out: NeighborHit[] = [];
   let usedChars = 0;
   for (const [path, rec] of ranked) {
-    if (out.length >= limits.maxNeighbors) break;
-    const remaining = limits.totalChars - usedChars;
-    if (remaining <= 0) break;
+    if (out.length >= limits.maxNeighbors || limits.totalChars - usedChars <= 0) break;
+    const budget = Math.min(limits.charsPerPage, limits.totalChars - usedChars);
     let content: string;
     try {
       content = await vault.readFile(path);
     } catch {
       continue;
     }
-    const { title, snippet } = extractTitleAndSnippet(
-      content,
-      path,
-      Math.min(limits.charsPerPage, remaining),
-    );
+    const { title, snippet } = extractTitleAndSnippet(content, path, budget);
     if (!snippet) continue;
     usedChars += snippet.length;
-    out.push({
-      path,
-      title,
-      snippet,
-      via: rec.out && rec.back ? 'both' : rec.out ? 'outlink' : 'backlink',
-    });
+    out.push({ path, title, snippet, via: viaOf(rec) });
   }
   return out;
 }

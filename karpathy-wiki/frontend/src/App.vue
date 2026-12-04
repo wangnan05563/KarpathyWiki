@@ -510,7 +510,7 @@ onBeforeUnmount(() => {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 1.5px;
-  color: #5f6368;
+  color: var(--tk-text-2);
   opacity: 1;
   padding: 10px 12px 2px;
   user-select: none;
@@ -673,9 +673,9 @@ onBeforeUnmount(() => {
 }
 
 .nav-user-role.role-admin {
-  background: #f9e4d5;
-  color: #a4161a;
-  border: 1px solid #a4161a;
+  background: var(--on-badge-red-bg);
+  color: var(--on-badge-red-fg);
+  border: 1px solid var(--on-badge-red-fg);
 }
 
 .nav-user-role.role-user {

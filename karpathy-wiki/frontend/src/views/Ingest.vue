@@ -18,7 +18,7 @@ const emit = defineEmits<(e: 'start') => void>();
 
 const store = useCompileStore();
 
-const activeTab = ref<'file' | 'folder' | 'url' | 'text' | 'bookmarks' | 'qq' | 'capture'>('file');
+const activeTab = ref<'file' | 'folder' | 'url' | 'text' | 'bookmarks' | 'github' | 'qq' | 'capture'>('file');
 const urlInput = ref('');
 const textInput = ref('');
 
@@ -33,6 +33,23 @@ interface BookmarkParseResult {
 const bookmarkResult = ref<BookmarkParseResult | null>(null);
 const bookmarkError = ref('');
 const bookmarkCompiling = ref(false);
+
+// FR-16-2 GitHub 仓库抓取状态
+interface GithubIngestResult {
+  ok: boolean;
+  repoFullName: string;
+  ref: string;
+  fileCount: number;
+  skippedCount: number;
+  combinedMarkdown: string;
+  rawPath: string;
+}
+const githubUrl = ref('');
+const githubResult = ref<GithubIngestResult | null>(null);
+const githubError = ref('');
+const githubLoading = ref(false);
+const githubCompiling = ref(false);
+
 const selectedFile = ref<File | null>(null);
 
 type UploadRef = { clearFiles?: () => void; $el?: HTMLElement } | null;
@@ -912,6 +929,53 @@ async function compileBookmarks() {
   }
 }
 
+// FR-16-2 GitHub 仓库抓取：POST /api/ingest/github → 结果（fileCount/skippedCount + Markdown）
+async function fetchGithubRepo() {
+  const url = githubUrl.value.trim();
+  if (!url) {
+    githubError.value = '请输入 GitHub 仓库链接';
+    return;
+  }
+  githubLoading.value = true;
+  githubResult.value = null;
+  githubError.value = '';
+  try {
+    const res = await apiFetch(`${API_BASE}/ingest/github`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` })) as GithubIngestResult & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    githubResult.value = data;
+    ElMessage.success(`已抓取 ${data.repoFullName}（${data.fileCount} 个文件）`);
+  } catch (err) {
+    githubError.value = '仓库抓取失败：' + (err as Error).message;
+    ElMessage.error(githubError.value);
+  } finally {
+    githubLoading.value = false;
+  }
+}
+
+async function compileGithub() {
+  if (!githubResult.value) return;
+  if (store.isCompiling || githubCompiling.value) return;
+
+  githubCompiling.value = true;
+  try {
+    // 与书签导入同构：抓取的合并 Markdown 走 text 模式编译，由 LLM 按 SCHEMA 拆页
+    store.prepareCompile({
+      type: 'text',
+      content: githubResult.value.combinedMarkdown,
+    });
+    emit('start');
+  } finally {
+    githubCompiling.value = false;
+  }
+}
+
 // T05721：URL 爬取结果逐页独立编译。
 // 旧实现把选中页拼成 1 份 text 交给 /api/compile，只触发 1 次 adapter.compile()；
 // 且后端 done.pages[] 当时不带 markdown，逐页循环恒空转 → 勾选形同虚设，
@@ -1344,6 +1408,54 @@ function handleUrlInputChange() {
                 @click="compileBookmarks"
               />
             </div>
+          </div>
+        </el-tab-pane>
+
+        <!-- FR-16-2 GitHub 仓库抓取：公开仓库文本文件合并为 Markdown 入库（外部源先 compile，不跨源 RAG） -->
+        <el-tab-pane label="GitHub 仓库" name="github">
+          <div class="github-wrap">
+            <p class="input-hint">
+              粘贴公开 GitHub 仓库链接（如 https://github.com/owner/repo），仓库中的文本文件（md / txt / json / yaml）将被合并为 Markdown 存入知识库。私有仓库与 PDF/Office 文件不在本入口范围。
+            </p>
+            <el-input
+              v-model="githubUrl"
+              placeholder="https://github.com/owner/repo"
+              clearable
+              size="large"
+              :disabled="githubLoading"
+            >
+              <template #prepend>仓库</template>
+            </el-input>
+            <div v-if="githubError" class="bookmark-error" role="alert">
+              <el-alert :title="githubError" type="error" :closable="false" show-icon />
+            </div>
+            <div v-if="githubResult" class="bookmark-result">
+              <el-alert
+                :title="`已抓取 ${githubResult.repoFullName}（${githubResult.ref} 分支）：${githubResult.fileCount} 个文本文件${githubResult.skippedCount ? `，跳过 ${githubResult.skippedCount} 个` : ''}`"
+                type="success"
+                :closable="false"
+                show-icon
+              />
+              <IconActionButton
+                name="开始编译"
+                desc="将抓取的仓库内容编译为知识库页面"
+                label="开始编译"
+                :icon="VideoPlay"
+                variant="primary"
+                :loading="githubCompiling"
+                style="margin-top:12px"
+                @click="compileGithub"
+              />
+            </div>
+            <el-button
+              v-else
+              type="primary"
+              :disabled="!githubUrl.trim() || githubLoading"
+              :loading="githubLoading"
+              data-tip="抓取该公开仓库的文本文件并合并为 Markdown（下载与解压可能需要数十秒）"
+              style="margin-top:12px"
+              @click="fetchGithubRepo"
+            >抓取仓库</el-button>
           </div>
         </el-tab-pane>
 

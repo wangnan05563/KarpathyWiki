@@ -8,15 +8,14 @@
 //   - StaticPlanner：静态字符串或函数（测试 / 无 LLM / 固定脚本场景）
 // Planner 接口本体定义在 types.ts（与 Compactor 平行，都是可选能力接缝）。
 
-import type { Planner } from '../types.js';
+import type { Message, Planner } from '../types.js';
 import type { LLMAdapter } from '../llm/llm-adapter.js';
-import type { Message } from '../types.js';
 
 // 真实计划生成器：委托 LLM 产出高层步骤计划
 // 为什么单独构造一次 chat 而非复用主循环：计划是"元意图"，用独立 system 提示更可控，
 // 且不污染主对话角色链；tools 传空数组避免 LLM 在规划阶段误触发工具。
 export class LlmPlanner implements Planner {
-  constructor(private llm: LLMAdapter) {}
+  constructor(private readonly llm: LLMAdapter) {}
 
   async plan(task: string): Promise<string> {
     const messages: Message[] = [
@@ -35,7 +34,7 @@ export class LlmPlanner implements Planner {
 
 // 静态计划生成器：便于测试与无 LLM 场景，或业务侧注入固定脚本
 export class StaticPlanner implements Planner {
-  constructor(private planText: string | ((task: string) => string)) {}
+  constructor(private readonly planText: string | ((task: string) => string)) {}
 
   async plan(task: string): Promise<string> {
     return typeof this.planText === 'function' ? this.planText(task) : this.planText;

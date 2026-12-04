@@ -29,6 +29,23 @@ const FILES_TREE_CACHE_TTL_MS = 30 * 1000; // 30 秒
 const filesTreeCache = new DerivedCache<Awaited<ReturnType<VaultService['listTree']>>>(FILES_TREE_CACHE_TTL_MS, 'filesTree');
 const filesPagesCache = new DerivedCache<Awaited<ReturnType<VaultService['listAllPages']>>>(FILES_TREE_CACHE_TTL_MS, 'filesPages');
 
+// 条件请求（M2）：列表内容没变时返回 304，跳过 127KB 的 JSON 序列化、压缩与传输。
+// 为什么用弱 ETag：客户端只需要知道「这份列表还是不是同一版本」，不要求字节级一致；
+//   签名里的 vault 路径与变更版本足以区分版本，base64url 保证头部字符合法（路径可能含中文）。
+// Cache-Control: no-cache 表示「可以缓存，但每次必须回源验证」，避免中间层缓存陈旧列表。
+function listEtag(signature: string): string {
+  return `W/"${Buffer.from(signature).toString('base64url')}"`;
+}
+
+function sendNotModifiedIfMatch(request: FastifyRequest, reply: FastifyReply, signature: string): boolean {
+  const etag = listEtag(signature);
+  reply.header('ETag', etag);
+  reply.header('Cache-Control', 'no-cache');
+  const inm = request.headers['if-none-match'];
+  if (typeof inm !== 'string') return false;
+  return inm.split(',').some((v) => v.trim() === etag);
+}
+
 // 只读 GET 路由的统一限流配置（P1-4）：
 // 全局默认 60 req/min 兜底写操作，这里覆盖为 300 req/min 提升浏览体验
 // 为什么独立常量：files/graph/stats/schema/tags-pending 共用同一档位，便于统一调整
@@ -212,12 +229,13 @@ export function registerFilesRoutes(
   // 仅当配置要求读鉴权且 auth 已启用时才挂载守卫（auth 关闭则守卫恒放行，无需挂）。
   const readPreHandler = opts?.filesReadAuthRequired && guards.enabled ? guards.requireAuth : undefined;
   // 目录树：返回 Vault 内所有文件与目录的嵌套结构，供前端 el-tree 渲染。
-  app.get('/api/files/tree', { config: { rateLimit: READ_RATE_LIMIT }, preHandler: readPreHandler }, async (_request, reply) => {
+  app.get('/api/files/tree', { config: { rateLimit: READ_RATE_LIMIT }, preHandler: readPreHandler }, async (request, reply) => {
     try {
-      const tree = await filesTreeCache.get(
-        `${vault.getVaultPath()}|${vault.getChangeRevision()}`,
-        () => vault.listTree(),
-      );
+      const signature = `${vault.getVaultPath()}|${vault.getChangeRevision()}`;
+      if (sendNotModifiedIfMatch(request, reply, signature)) {
+        return void reply.code(304).send();
+      }
+      const tree = await filesTreeCache.get(signature, () => vault.listTree());
       return void reply.send({ tree });
     } catch (err: unknown) {
       return void reply.code(500).send({
@@ -228,10 +246,14 @@ export function registerFilesRoutes(
 
   // 页面扁平列表：返回所有正式页面（含 frontmatter），供看板/日历视图分组。
   // 为什么单独端点：el-tree 是嵌套结构，看板/日历需要扁平 + frontmatter，复用不划算
-  app.get('/api/files/pages', { config: { rateLimit: READ_RATE_LIMIT }, preHandler: readPreHandler }, async (_request, reply) => {
+  app.get('/api/files/pages', { config: { rateLimit: READ_RATE_LIMIT }, preHandler: readPreHandler }, async (request, reply) => {
     try {
+      const signature = `${vault.getVaultPath()}|${vault.getChangeRevision()}|${knowledgeStaleDays}`;
+      if (sendNotModifiedIfMatch(request, reply, signature)) {
+        return void reply.code(304).send();
+      }
       const withStatus = await filesPagesCache.get(
-        `${vault.getVaultPath()}|${vault.getChangeRevision()}|${knowledgeStaleDays}`,
+        signature,
         async () => {
           const pages = await vault.listAllPages();
           // FR-18 时效角标：为每页注入派生 knowledge_status，前端据此渲染绿/橙/灰点

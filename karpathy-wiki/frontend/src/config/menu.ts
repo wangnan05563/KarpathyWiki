@@ -50,7 +50,7 @@ export const menuGroupDefs: MenuGroupDef[] = [
   { key: 'system', label: '系统' },
 ];
 
-// 全量菜单（15 项）。注意：dataclean 紧随 cleanup（N1：同类项相邻，修复原「相隔 4 项」）
+// 全量菜单（16 项）。注意：dataclean 紧随 cleanup（N1：同类项相邻，修复原「相隔 4 项」）
 export const menuItems: MenuItem[] = [
   // 知识组：仪表盘（总览）+ 浏览/问答/图谱，按使用频率
   { key: 'dashboard', icon: 'dashboard', label: '仪表盘', permission: 'dashboard', group: 'knowledge' },

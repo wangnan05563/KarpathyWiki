@@ -16,9 +16,9 @@ import type { AuthRole, AuthPermission } from '../src/auth/types.js';
 
 describe('RBAC 模块', () => {
   describe('getRolePermissions', () => {
-    it('管理员应返回全部 13 个权限点', () => {
+    it('管理员应返回全部 15 个权限点', () => {
       const perms = getRolePermissions('admin');
-      expect(perms).toHaveLength(14);
+      expect(perms).toHaveLength(15);
       expect(perms).toContain('dashboard');
       expect(perms).toContain('ingest');
       expect(perms).toContain('progress');
@@ -32,12 +32,14 @@ describe('RBAC 模块', () => {
       expect(perms).toContain('help');
       expect(perms).toContain('about');
       expect(perms).toContain('users');
+      expect(perms).toContain('skill');
+      expect(perms).toContain('publish');
     });
 
-    it('普通用户拥有 dashboard + browse/query/graph/help/about 六个权限', () => {
+    it('普通用户拥有 dashboard + browse/query/graph/help/about/publish 七个权限', () => {
       const perms = getRolePermissions('user');
-      expect(perms).toHaveLength(6);
-      expect(perms).toEqual(['dashboard', 'browse', 'query', 'graph', 'help', 'about']);
+      expect(perms).toHaveLength(7);
+      expect(perms).toEqual(['dashboard', 'browse', 'query', 'graph', 'help', 'about', 'publish']);
     });
 
     it('游客拥有 dashboard + browse/query/graph/help/about 六个权限', () => {
@@ -50,7 +52,7 @@ describe('RBAC 模块', () => {
       const perms = getRolePermissions('admin');
       perms.push('ingest' as AuthPermission);
       const perms2 = getRolePermissions('admin');
-      expect(perms2).toHaveLength(14);
+      expect(perms2).toHaveLength(15);
     });
   });
 
@@ -68,6 +70,7 @@ describe('RBAC 模块', () => {
       expect(hasPermission('user', 'graph')).toBe(true);
       expect(hasPermission('user', 'help')).toBe(true);
       expect(hasPermission('user', 'about')).toBe(true);
+      expect(hasPermission('user', 'publish')).toBe(true);
     });
 
     it('普通用户对 ingest/config/users 返回 false（dashboard 已开放）', () => {
@@ -77,10 +80,11 @@ describe('RBAC 模块', () => {
       expect(hasPermission('user', 'users')).toBe(false);
     });
 
-    it('游客与普通用户权限一致', () => {
+    it('普通用户比游客多一个发布权限', () => {
       const userPerms = getRolePermissions('user');
       const guestPerms = getRolePermissions('guest');
-      expect(userPerms).toEqual(guestPerms);
+      expect(userPerms).toEqual([...guestPerms, 'publish']);
+      expect(hasPermission('guest', 'publish')).toBe(false);
     });
   });
 
@@ -148,11 +152,13 @@ describe('RBAC 模块', () => {
   });
 
   describe('listPermissions', () => {
-    it('应返回全部 13 个权限点', () => {
+    it('应返回全部 15 个权限点', () => {
       const perms = listPermissions();
-      expect(perms).toHaveLength(14);
+      expect(perms).toHaveLength(15);
       expect(perms).toContain('dashboard');
       expect(perms).toContain('users');
+      expect(perms).toContain('skill');
+      expect(perms).toContain('publish');
     });
   });
 
@@ -160,8 +166,8 @@ describe('RBAC 模块', () => {
     it('应返回三个角色的权限矩阵', () => {
       const matrix = getRolePermissionMatrix();
       expect(Object.keys(matrix)).toHaveLength(3);
-      expect(matrix.admin).toHaveLength(14);
-      expect(matrix.user).toHaveLength(6);
+      expect(matrix.admin).toHaveLength(15);
+      expect(matrix.user).toHaveLength(7);
       expect(matrix.guest).toHaveLength(6);
     });
 
@@ -169,15 +175,15 @@ describe('RBAC 模块', () => {
       const matrix = getRolePermissionMatrix();
       matrix.admin.push('ingest' as AuthPermission);
       const matrix2 = getRolePermissionMatrix();
-      expect(matrix2.admin).toHaveLength(14);
+      expect(matrix2.admin).toHaveLength(15);
     });
   });
 
   describe('权限边界一致性', () => {
-    it('user 是 guest 的权限子集且相等', () => {
+    it('user 是 guest 的权限超集，且仅多发布权限', () => {
       const userPerms = getRolePermissions('user');
       const guestPerms = getRolePermissions('guest');
-      expect(userPerms).toEqual(guestPerms);
+      expect(userPerms).toEqual([...guestPerms, 'publish']);
     });
 
     it('admin 权限是所有其他角色权限的超集', () => {

@@ -17,7 +17,12 @@ export function isValidVaultPath(relPath: string): boolean {
   const segments = relPath.split('/');
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) return false;
   // 控制字符不应出现在合法文件名里（换行会破坏日志与查询参数）
-  if (/[\u0000-\u001f\u007f]/.test(relPath)) return false;
+  // 用码点判定而非含控制字符的正则字面量：正则里的 \u0000-\u001f 会被静态分析判为不可读字符，
+  // 而这里的语义就是「拒绝所有 C0 控制符与 DEL」，逐字符判码点更直观也无歧义。
+  for (const ch of relPath) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
   return true;
 }
 

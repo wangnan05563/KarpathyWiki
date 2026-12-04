@@ -46,6 +46,7 @@ import { registerQqIngestRoute } from './routes/qq-ingest.js';
 import { registerUrlIngestRoute } from './routes/url-ingest.js';
 import { registerRawIngestRoute } from './routes/raw-ingest.js';
 import { registerBookmarkIngestRoute } from './routes/bookmark-ingest.js';
+import { registerGithubIngestRoute } from './routes/github-ingest.js';
 import { registerConversationsRoute } from './routes/conversations.js';
 import { ThreadMemoryStore } from './engine/thread-memory-store.js';
 import { registerThreadsRoute } from './routes/threads.js';
@@ -414,6 +415,12 @@ export async function buildApp(): Promise<BuiltApp> {
     // 50MB：支持多附件上传场景，超过此大小的请求体直接拒绝
     bodyLimit: 50 * 1024 * 1024,
     pluginTimeout: 60000,
+    // M5：keep-alive 与响应超时。
+    // Node 默认 keepAliveTimeout=5s，前端轮询/压测客户端每 5 秒就要重建 TCP 连接；
+    // 72s 与浏览器/反向代理的常见空闲阈值对齐（Funnel/Nginx 默认 60-75s），连接复用率显著提升。
+    keepAliveTimeout: 72_000,
+    // 请求头接收超时：慢客户端（含被墙的隧道连接）不应无限占用连接槽
+    connectionTimeout: 30_000,
   });
   // 请求级日志钩子：覆盖 HTTP 层，确保前端报错时后端日志有反馈
 
@@ -657,6 +664,8 @@ registerDataCleanRoute(app, vault, isolationGuards);
   // FR-16-2 浏览器书签导入：解析书签 HTML → Markdown → raw/ → compile
   // 为什么传入 vaultPath：路由需要将 combinedMarkdown 写入 raw/ 目录
   registerBookmarkIngestRoute(app, config.vaultPath, isolationGuards);
+  // FR-16-2 GitHub 仓库 Connector：抓取公开仓库文本文件 → Markdown → raw/ → compile
+  registerGithubIngestRoute(app, config.vaultPath, isolationGuards);
 
   registerAboutRoute(app, config);
 

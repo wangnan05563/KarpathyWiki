@@ -546,7 +546,8 @@ async function refreshIndexStatus() {
   try {
     // 向量模型名随查询串携带（不是密钥，仅是模型标识）：后端据此另算「向量缺失或旧模型」页数，缺省则该口径为 null
     const model = aiForm.value.embeddingModel?.trim();
-    const res = await fetch(`${API_BASE}/search/status${model ? `?model=${encodeURIComponent(model)}` : ''}`);
+    const query = model ? `?model=${encodeURIComponent(model)}` : '';
+    const res = await fetch(`${API_BASE}/search/status${query}`);
     if (res.ok) indexStatus.value = await res.json();
   } catch {
     /* 状态获取失败静默（旧后端无此端点时展示默认 0） */
@@ -568,6 +569,16 @@ const indexStatusDetail = computed(() => {
   if (indexStatus.value.staleModelPages) parts.push(`向量缺失或属旧模型 ${indexStatus.value.staleModelPages} 页`);
   return parts.join(' · ');
 });
+
+/** 向量侧可用性提示：模型 / 可用 Key / BaseURL 任一缺失都会让语义路设计性关闭（返回空串表示配置齐备） */
+function embeddingIssueOf(form: { embeddingModel?: string; apiKey?: string; baseUrl?: string }): string {
+  if (!form.embeddingModel?.trim()) return '未配置 Embedding 模型';
+  const rawKey = form.apiKey?.trim() ?? '';
+  // 服务端回显的 **** 脱敏值不是可用凭据，按「未配置」处理
+  if (!rawKey || rawKey.startsWith('****')) return '未配置可用的 Embedding API Key（服务端脱敏值不能用于外呼）';
+  if (!form.baseUrl?.trim()) return '未配置 Base URL';
+  return '';
+}
 
 async function handleRebuildIndex() {
   // T04535：按钮对非管理员已置灰；入口再拦一次，防止键盘/程序化触发绕过置灰打到 403
@@ -601,17 +612,7 @@ async function handleRebuildIndex() {
     await refreshIndexStatus();
     const st = indexStatus.value;
     const coverage = `向量覆盖 ${st.coveredPages}/${st.totalPages} 页，待补 ${st.pendingPages} 页`;
-    const embeddingModel = aiForm.value.embeddingModel?.trim() ?? '';
-    const rawKey = aiForm.value.apiKey?.trim() ?? '';
-    // 0/N 不等于重建失败：没配向量模型/真实 key 时，关键词索引仍然建好了，语义路是设计性关闭。
-    // 但旧文案一律用 success，用户无法分辨「正常降级」与「向量补算全挂」。
-    const embeddingIssue = !embeddingModel
-      ? '未配置 Embedding 模型'
-      : !rawKey || rawKey.startsWith('****')
-        ? '未配置可用的 Embedding API Key（服务端脱敏值不能用于外呼）'
-        : !aiForm.value.baseUrl?.trim()
-          ? '未配置 Base URL'
-          : '';
+    const embeddingIssue = embeddingIssueOf(aiForm.value);
     if (st.failedPages > 0) {
       ElMessage.warning(`索引重建完成，但有 ${st.failedPages} 页向量补算失败：${coverage}`);
     } else if (embeddingIssue && (st.coveredPages < st.totalPages || st.pendingPages > 0)) {

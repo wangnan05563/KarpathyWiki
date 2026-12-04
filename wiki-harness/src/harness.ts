@@ -39,18 +39,18 @@ const DEFAULT_RETRY: RetryConfig = {
 
 // Harness 主类：组合 LLM + 工具 + 预算 + 重试 + Hook，对外暴露 run/resume
 export class Harness {
-  private llm: LLMAdapter;
-  private stateStore: StateStore;
-  private hooks: HookManager;
-  private tools: ToolDefinition[];
-  private budget: BudgetConfig;
-  private retry: RetryConfig;
-  private compactor?: Compactor;
-  private compactThreshold: number;
+  private readonly llm: LLMAdapter;
+  private readonly stateStore: StateStore;
+  private readonly hooks: HookManager;
+  private readonly tools: ToolDefinition[];
+  private readonly budget: BudgetConfig;
+  private readonly retry: RetryConfig;
+  private readonly compactor?: Compactor;
+  private readonly compactThreshold: number;
   // §P3 计划模式：可选，缺省不规划
-  private planner?: Planner;
+  private readonly planner?: Planner;
 
-  constructor(private config: HarnessConfig) {
+  constructor(private readonly config: HarnessConfig) {
     this.llm = new OpenAICompatibleAdapter(config.llm);
     // 未提供 stateStore 时回退到文件存储；目录仍要由宿主给（绝对实参或 WIKI_HARNESS_STATE_DIR），
     // 给不出即在构造期失败，不会静默往进程 CWD 写状态（T02811）。
@@ -130,7 +130,8 @@ export class Harness {
       events: ctx.log.events,
       step: ctx.step,
       tokenUsed: ctx.tokenUsed,
-      status: result.status === 'done' ? 'done' : result.status === 'failed' ? 'failed' : 'done',
+      // 只有 failed 例外，其余（done / budget_exceeded 等）都按 done 落盘
+      status: result.status === 'failed' ? 'failed' : 'done',
       startedAt,
       // §X-1 步骤级追踪：持久化每步耗时分解，供 read-only trace API 投影
       timings: result.timings,

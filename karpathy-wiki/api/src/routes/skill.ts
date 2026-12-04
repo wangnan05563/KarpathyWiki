@@ -63,7 +63,8 @@ export function registerSkillRoute(
     const { id } = request.params as { id: string };
     const detail = await getSkillDetail(id);
     if (!detail) {
-      reply.code(404).send({ error: '技能不存在或 ID 非法' });
+      // 404 后必须 return：否则继续 send(detail)（null）二次响应，触发 FST_ERR_REP_ALREADY_SENT
+      return void reply.code(404).send({ error: '技能不存在或 ID 非法' });
     }
     return void reply.send(detail);
   });

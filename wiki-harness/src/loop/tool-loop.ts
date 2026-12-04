@@ -16,6 +16,23 @@ import { withRetry } from '../retry/retry-policy.js';
 import { HookManager } from '../hook/hook-manager.js';
 import { compactLog } from '../session/compaction.js';
 
+/** 错误原因转可读文本：Error 取 message、对象走 JSON、原语直出（避免 String(obj) 得到 '[object Object]'） */
+function describeCause(cause: unknown): string | undefined {
+  if (cause === undefined) return undefined;
+  if (cause instanceof Error) return cause.message;
+  if (typeof cause === 'object') {
+    try {
+      return JSON.stringify(cause);
+    } catch {
+      return '[unserializable]';
+    }
+  }
+  if (typeof cause === 'string') return cause;
+  if (typeof cause === 'bigint' || typeof cause === 'number' || typeof cause === 'boolean') return String(cause);
+  // symbol / function：没有可读文本，按类型标记
+  return `[${typeof cause}]`;
+}
+
 // T04562：把失败错误结构化——finalContent 只留 message 会把原生 fetch 的 cause 真因
 // （ECONNRESET 等）丢干净，上游无法区分「网络抖动可重试」与「配置错误需人工」。
 export function toRunResultError(err: unknown): NonNullable<RunResult['error']> {
@@ -26,7 +43,7 @@ export function toRunResultError(err: unknown): NonNullable<RunResult['error']> 
   const ownCode = (err as { code?: string }).code;
   const causeCode = cause instanceof Error ? (cause as { code?: string }).code : undefined;
   const code = ownCode ?? causeCode;
-  const causeMessage = cause === undefined ? undefined : cause instanceof Error ? cause.message : String(cause);
+  const causeMessage = describeCause(cause);
   return {
     name: err.name,
     message: err.message,
@@ -65,7 +82,7 @@ function getLastAssistantContent(messages: Message[]): string {
 
 // 工具调用循环：LLM 返回 tool_calls → 逐个执行 → 结果回填 → 下一轮
 // 终止条件：LLM 返回纯文本无 tool_calls（done），或预算耗尽（budget_exceeded）
-export async function runLoop(ctx: RunContext, config: LoopConfig): Promise<RunResult> {
+export async function runLoop(ctx: RunContext, config: LoopConfig): Promise<RunResult> { // NOSONAR - 单轮 LLM→工具→回填状态机，与事件顺序/预算/重试强耦合，拆分风险高于收益
   const hooks = config.hooks;
 
   while (true) {
@@ -241,7 +258,7 @@ export async function runLoop(ctx: RunContext, config: LoopConfig): Promise<RunR
 //   每个 delta 即时 yield，工具调用生命周期事件化（tool_call/tool_result）
 //   为什么不修改 runLoop 而新增函数：保持非流式分支稳定，降低回归风险
 //   约束：工具执行仍是非流式（工具内部逻辑不感知流式），仅 LLM 输出是流式
-export async function* runLoopStream(ctx: RunContext, config: LoopConfig): AsyncGenerator<StepEvent> {
+export async function* runLoopStream(ctx: RunContext, config: LoopConfig): AsyncGenerator<StepEvent> { // NOSONAR - 流式版逐事件 yield 的同一状态机，与控制流交织，拆分易引入丢帧/重复帧
   const hooks = config.hooks;
 
   while (true) {

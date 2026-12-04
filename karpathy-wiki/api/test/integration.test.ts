@@ -88,11 +88,11 @@ describe('集成测试：RBAC 权限边界', () => {
   });
 
   describe('需求 1：管理员拥有全部功能', () => {
-    it('管理员角色应拥有全部 13 个权限点', () => {
+    it('管理员角色应拥有全部 15 个权限点', () => {
       const perms = getRolePermissions('admin');
-      expect(perms).toHaveLength(14);
+      expect(perms).toHaveLength(15);
       const matrix = getRolePermissionMatrix();
-      expect(matrix.admin).toHaveLength(14);
+      expect(matrix.admin).toHaveLength(15);
     });
 
     it('管理员对所有受保护菜单有访问权', () => {
@@ -118,9 +118,9 @@ describe('集成测试：RBAC 权限边界', () => {
   });
 
   describe('需求 2：普通用户权限（含已开放的仪表盘）', () => {
-    it('普通用户权限列表应为 [dashboard, browse, query, graph, help, about]（仪表盘已开放）', () => {
+    it('普通用户权限列表应为 [dashboard, browse, query, graph, help, about, publish]', () => {
       const perms = getRolePermissions('user');
-      expect(perms).toEqual(['dashboard', 'browse', 'query', 'graph', 'help', 'about']);
+      expect(perms).toEqual(['dashboard', 'browse', 'query', 'graph', 'help', 'about', 'publish']);
     });
 
     it('普通用户对受保护菜单（除已开放的仪表盘外）无访问权', () => {
@@ -130,59 +130,59 @@ describe('集成测试：RBAC 权限边界', () => {
       }
     });
 
-    it('普通用户对公开菜单有访问权', () => {
+    it('普通用户对公开菜单与发布工作台有访问权', () => {
       expect(hasPermission('user', 'browse')).toBe(true);
       expect(hasPermission('user', 'query')).toBe(true);
       expect(hasPermission('user', 'graph')).toBe(true);
+      expect(hasPermission('user', 'publish')).toBe(true);
     });
 
-    it('普通用户会话通过 browse 守卫，也通过 dashboard 守卫（仪表盘已开放）', async () => {
+    it('普通用户会话通过 browse、dashboard 与 publish 守卫', async () => {
       const session = createSession({ userId: 'u-user', username: 'user', role: 'user', secret: SECRET });
-      // browse 通过
+      const currentUser = { userId: session.userId, username: session.username, role: session.role };
       const browseGuard = requirePermission('browse', 300000);
-      const browseReq = createMockRequest({
-        currentUser: { userId: session.userId, username: session.username, role: session.role },
-      });
+      const browseReq = createMockRequest({ currentUser });
       const browseReply = createMockReply();
       await browseGuard(browseReq, browseReply);
       expect(browseReply._state.sent).toBe(false);
-      // dashboard 现在也通过（仪表盘已开放给所有用户）
+
       const dashGuard = requirePermission('dashboard', 300000);
-      const dashReq = createMockRequest({
-        currentUser: { userId: session.userId, username: session.username, role: session.role },
-        url: '/api/dashboard',
-      });
+      const dashReq = createMockRequest({ currentUser });
       const dashReply = createMockReply();
       await dashGuard(dashReq, dashReply);
       expect(dashReply._state.sent).toBe(false);
+
+      const publishGuard = requirePermission('publish', 300000);
+      const publishReq = createMockRequest({ currentUser });
+      const publishReply = createMockReply();
+      await publishGuard(publishReq, publishReply);
+      expect(publishReply._state.sent).toBe(false);
     });
   });
 
-  describe('需求 3：游客与普通用户权限一致', () => {
-    it('游客权限应等于普通用户权限', () => {
+  describe('需求 3：游客权限比普通用户少发布权限', () => {
+    it('游客权限应为普通用户权限去掉 publish', () => {
       const userPerms = getRolePermissions('user');
       const guestPerms = getRolePermissions('guest');
-      expect(userPerms).toEqual(guestPerms);
+      expect(userPerms).toEqual([...guestPerms, 'publish']);
     });
 
-    it('游客会话通过 browse 守卫，被 users 守卫拒绝', async () => {
+    it('游客会话通过 browse 守卫，被 users 与 publish 守卫拒绝', async () => {
       const session = createSession({ userId: 'u-guest', username: 'guest', role: 'guest', secret: SECRET });
+      const currentUser = { userId: session.userId, username: session.username, role: session.role };
       const browseGuard = requirePermission('browse', 300000);
-      const browseReq = createMockRequest({
-        currentUser: { userId: session.userId, username: session.username, role: session.role },
-      });
+      const browseReq = createMockRequest({ currentUser });
       const browseReply = createMockReply();
       await browseGuard(browseReq, browseReply);
       expect(browseReply._state.sent).toBe(false);
 
-      const usersGuard = requirePermission('users', 300000);
-      const usersReq = createMockRequest({
-        currentUser: { userId: session.userId, username: session.username, role: session.role },
-        url: '/api/auth/users',
-      });
-      const usersReply = createMockReply();
-      await usersGuard(usersReq, usersReply);
-      expect(usersReply._state.code).toBe(403);
+      for (const permission of ['users', 'publish'] as const) {
+        const guard = requirePermission(permission, 300000);
+        const req = createMockRequest({ currentUser });
+        const reply = createMockReply();
+        await guard(req, reply);
+        expect(reply._state.code).toBe(403);
+      }
     });
   });
 

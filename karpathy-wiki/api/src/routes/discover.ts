@@ -29,7 +29,9 @@ export function registerDiscoverRoute(app: FastifyInstance, vault: VaultService)
     const query = req.query as { pagePath?: string } | null;
     const pagePath = query?.pagePath ?? '';
     if (!VAULT_PAGE_PATTERN.test(pagePath)) {
-      reply.code(400).send({
+      // 必须先 return：否则 400 发送后继续执行 recommendPages 并二次 send，
+      //   触发 FST_ERR_REP_ALREADY_SENT（压测发现的真实缺陷）
+      return void reply.code(400).send({
         error: `Invalid pagePath: must match ${PAGE_PATH_HINT}`,
       });
     }
@@ -54,12 +56,13 @@ export function registerDiscoverRoute(app: FastifyInstance, vault: VaultService)
     const targetPath = body?.targetPath ?? '';
 
     if (!VAULT_PAGE_PATTERN.test(sourcePath)) {
-      reply.code(400).send({
+      // 与 GET recommend 相同：400 后必须 return，避免继续执行写盘再二次 send
+      return void reply.code(400).send({
         error: `Invalid sourcePath: must match ${PAGE_PATH_HINT}`,
       });
     }
     if (!VAULT_PAGE_PATTERN.test(targetPath)) {
-      reply.code(400).send({
+      return void reply.code(400).send({
         error: `Invalid targetPath: must match ${PAGE_PATH_HINT}`,
       });
     }

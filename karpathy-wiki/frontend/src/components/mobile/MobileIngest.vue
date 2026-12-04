@@ -2,20 +2,22 @@
 // 移动端「投递采集」页（SRS FR-ING）。
 // 复用 useCompileStore 的状态机（prepareCompile + handleEvent）维护进度/时间线/生成页面，
 // 自行消费 /api/compile 的 SSE 流（经 apiFetch 注入 Bearer token）。
-// 三种投递方式：链接(url) / 文字(text) / 文件(file，multipart)。
-import { ref, watch } from 'vue';
+// 四种投递方式：链接(url) / 文字(text) / 文件(file) / 拍照(photo，图片 OCR 入库)。
+import { ref, watch, onBeforeUnmount } from 'vue';
 import { apiFetch, API_BASE } from '../../utils/apiBase';
 import { useCompileStore } from '../../stores/compile';
 import type { IngestPayload } from '../../types';
 
 const store = useCompileStore();
 
-type Mode = 'url' | 'text' | 'file';
+type Mode = 'url' | 'text' | 'file' | 'photo';
 const mode = ref<Mode>('url');
 
 const urlInput = ref('');
 const textInput = ref('');
 const selectedFile = ref<File | null>(null);
+// 拍照模式选中的图片：与文件模式分开存放，避免切换 Tab 时互相污染
+const photoFile = ref<File | null>(null);
 const formErr = ref('');
 
 let abortCtl: AbortController | null = null;
@@ -27,6 +29,11 @@ const ALLOWED_EXTENSIONS = [
   'mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'webm',
 ];
 const ALLOWED_EXT = ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(',');
+// 拍照白名单与后端 ocr-convert.ts 的 OCR_SUPPORTED_MIME 保持一致
+const PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+const PHOTO_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp';
+// 图片缩略预览（Object URL），组件卸载或换图时释放
+const photoPreview = ref('');
 
 watch(mode, () => {
   formErr.value = '';
@@ -59,6 +66,39 @@ function onFileChange(e: Event) {
     return;
   }
   selectedFile.value = file;
+}
+
+/** 校验拍照图片：类型白名单 + 大小上限 */
+function validatePhoto(file: File): string {
+  if (!PHOTO_EXTENSIONS.includes(extensionOf(file.name))) return '仅支持 jpg / png / gif / webp 图片';
+  if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) return `图片大小超过 ${MAX_FILE_SIZE_MB}MB 上限`;
+  return '';
+}
+
+function onPhotoChange(e: Event) {
+  const target = e.target as HTMLInputElement;
+  const file = target.files && target.files.length ? target.files[0] : null;
+  formErr.value = '';
+  setPhoto(file, () => {
+    // 校验失败时清空原生 input，允许用户重新拍摄同一张照片
+    target.value = '';
+  });
+}
+
+function setPhoto(file: File | null, onError?: () => void): void {
+  // 释放旧预览的 Object URL，避免内存泄漏
+  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value);
+  photoPreview.value = '';
+  photoFile.value = null;
+  if (!file) return;
+  const err = validatePhoto(file);
+  if (err) {
+    formErr.value = err;
+    onError?.();
+    return;
+  }
+  photoFile.value = file;
+  photoPreview.value = URL.createObjectURL(file);
 }
 
 /** 解析单行 SSE 并转发给 store */
@@ -132,33 +172,75 @@ async function runCompile(payload: IngestPayload) {
   }
 }
 
-function submit() {
-  if (store.isCompiling) return;
-  // 文件模式先判空：保留 onFileChange 给出的精确原因，避免被“请选择文件”覆盖
-  if (mode.value === 'file') {
-    if (!selectedFile.value) {
-      if (!formErr.value) formErr.value = '请选择文件';
-      return;
-    }
-    formErr.value = '';
-    const err = validateFile(selectedFile.value);
-    if (err) { formErr.value = err; return; }
-    const fd = new FormData();
-    fd.append('file', selectedFile.value, selectedFile.value.name);
-    void runCompile(fd);
+/** 文件模式提交：先判空，再走扩展名/大小校验（保留 onFileChange 给出的精确原因，避免被覆盖） */
+function submitFile(): void {
+  if (!selectedFile.value) {
+    if (!formErr.value) formErr.value = '请选择文件';
     return;
   }
   formErr.value = '';
-  if (mode.value === 'url') {
-    const c = urlInput.value.trim();
-    if (!c) { formErr.value = '请输入链接'; return; }
-    if (!/^https?:\/\/[^\s]+$/i.test(c)) { formErr.value = '链接必须以 http:// 或 https:// 开头'; return; }
-    void runCompile({ type: 'url', content: c });
-  } else {
-    const c = textInput.value.trim();
-    if (!c) { formErr.value = '请输入内容'; return; }
-    void runCompile({ type: 'text', content: c });
+  const err = validateFile(selectedFile.value);
+  if (err) {
+    formErr.value = err;
+    return;
   }
+  const fd = new FormData();
+  fd.append('file', selectedFile.value, selectedFile.value.name);
+  void runCompile(fd);
+}
+
+/** 拍照模式提交：图片经 multipart 上传，后端走 OCR 转 Markdown 后编译入库 */
+function submitPhoto(): void {
+  if (!photoFile.value) {
+    if (!formErr.value) formErr.value = '请拍摄或选择一张图片';
+    return;
+  }
+  formErr.value = '';
+  const err = validatePhoto(photoFile.value);
+  if (err) {
+    formErr.value = err;
+    return;
+  }
+  const fd = new FormData();
+  fd.append('file', photoFile.value, photoFile.value.name);
+  void runCompile(fd);
+}
+
+/** URL / 纯文本模式提交：先 trim 再判空与 URL 格式 */
+function submitTextual(kind: 'url' | 'text'): void {
+  formErr.value = '';
+  if (kind === 'url') {
+    const c = urlInput.value.trim();
+    if (!c) {
+      formErr.value = '请输入链接';
+      return;
+    }
+    if (!/^https?:\/\/[^\s]+$/i.test(c)) {
+      formErr.value = '链接必须以 http:// 或 https:// 开头';
+      return;
+    }
+    void runCompile({ type: 'url', content: c });
+    return;
+  }
+  const c = textInput.value.trim();
+  if (!c) {
+    formErr.value = '请输入内容';
+    return;
+  }
+  void runCompile({ type: 'text', content: c });
+}
+
+function submit() {
+  if (store.isCompiling) return;
+  if (mode.value === 'file') {
+    submitFile();
+    return;
+  }
+  if (mode.value === 'photo') {
+    submitPhoto();
+    return;
+  }
+  submitTextual(mode.value === 'url' ? 'url' : 'text');
 }
 
 function cancel() {
@@ -171,7 +253,13 @@ function resetAll() {
   urlInput.value = '';
   textInput.value = '';
   selectedFile.value = null;
+  setPhoto(null);
 }
+
+onBeforeUnmount(() => {
+  // 释放拍照预览的 Object URL
+  if (photoPreview.value) URL.revokeObjectURL(photoPreview.value);
+});
 
 // 已生成页面点击 → 跳转到浏览页查看（复用 MobileShell 监听的 karpathy:jump-vault 事件）
 function openPage(path: string) {
@@ -210,6 +298,14 @@ function openPage(path: string) {
       >
         文件
       </button>
+      <button
+        :class="{ on: mode === 'photo' }"
+        role="tab"
+        :aria-selected="mode === 'photo'"
+        @click="mode = 'photo'"
+      >
+        拍照
+      </button>
     </div>
 
     <!-- 表单（非编译中展示） -->
@@ -235,7 +331,7 @@ function openPage(path: string) {
         />
       </label>
 
-      <label v-else class="mi-field">
+      <label v-else-if="mode === 'file'" class="mi-field">
         <span class="mi-label">选择文件</span>
         <input
           class="mi-file"
@@ -246,6 +342,33 @@ function openPage(path: string) {
         <span v-if="selectedFile" class="mi-file-name">{{ selectedFile.name }}</span>
         <span v-else class="mi-hint">支持 md / txt / pdf / html / json / Office 文档及常见音频，单文件 ≤ {{ MAX_FILE_SIZE_MB }}MB</span>
       </label>
+
+      <!-- 拍照模式（SRS FR-ING-01）：capture 让手机直接唤起相机，桌面浏览器退化为文件选择。
+           图片经后端 OCR 转写为 Markdown 后编译入库；未配置 OCR 视觉模型时后端会提示无法识别。 -->
+      <div v-else class="mi-field">
+        <span class="mi-label">拍摄或选择图片</span>
+        <label class="mi-photo-pick">
+          <input
+            class="mi-photo-input"
+            type="file"
+            :accept="PHOTO_ACCEPT"
+            capture="environment"
+            @change="onPhotoChange"
+          />
+          <template v-if="photoPreview">
+            <img class="mi-photo-preview" :src="photoPreview" alt="待投递照片预览" />
+            <span class="mi-photo-repick">点击重新拍摄或选择</span>
+          </template>
+          <template v-else>
+            <svg class="mi-photo-placeholder" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+              <circle cx="12" cy="13" r="4" />
+            </svg>
+            <span class="mi-photo-placeholder-text">点击拍照</span>
+          </template>
+        </label>
+        <span class="mi-hint">照片经 OCR 转写为文字后编译入库；识别依赖配置中心的 OCR 视觉模型，单张 ≤ {{ MAX_FILE_SIZE_MB }}MB</span>
+      </div>
 
       <p v-if="formErr" class="mi-form-err" role="alert" aria-live="polite">{{ formErr }}</p>
 
@@ -410,6 +533,51 @@ function openPage(path: string) {
   word-break: break-all;
 }
 .mi-hint {
+  font-size: 12px;
+  color: var(--m-muted, #777777);
+}
+
+/* 拍照模式：可点击的大块选择区，未选图时显示占位图标，选中后显示缩略图 */
+.mi-photo-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  border: 1px dashed var(--m-border, #ececee);
+  border-radius: 10px;
+  background: var(--m-surface, #f5f6f8);
+  padding: 14px;
+  cursor: pointer;
+  text-align: center;
+}
+.mi-photo-pick:active {
+  background: var(--m-surface, #ffffff);
+}
+/* 原生 input 隐藏但保留可聚焦性（label 点击即触发），不 display:none 以免键盘/读屏失焦 */
+.mi-photo-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.mi-photo-placeholder {
+  color: var(--m-muted, #777777);
+}
+.mi-photo-placeholder-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--m-primary, #0f4c81);
+}
+.mi-photo-preview {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.mi-photo-repick {
   font-size: 12px;
   color: var(--m-muted, #777777);
 }

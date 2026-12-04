@@ -589,7 +589,7 @@ export class BatchFixJobManager {
   // T04563：项级自动重试（仅可重试错误）+ 项级超时 + 暂停/取消中断。
   // 返回值 = 该项是否已结算：成功/最终失败都算结算（nextIndex 前移）；
   // 被暂停/取消中断且未跑完的中途项返回 false，保持 nextIndex 不变，继续时重跑。
-  private async fixOne(entry: JobEntry, item: BatchFixItem, issueIndex: number): Promise<boolean> {
+  private async fixOne(entry: JobEntry, item: BatchFixItem, issueIndex: number): Promise<boolean> { // NOSONAR - 项级重试/超时/暂停/取消的状态机与事件顺序强耦合，拆分带来的行为风险高于收益
     const snap = entry.snapshot;
     const opts = this.options;
     const maxAttempts = Math.max(1, opts.maxRetries + 1);
@@ -607,7 +607,8 @@ export class BatchFixJobManager {
     }
     if (preResolved) {
       snap.skippedCount = (snap.skippedCount ?? 0) + 1;
-      (snap.skippedKeys ??= []).push(item.issueKey);
+      if (!snap.skippedKeys) snap.skippedKeys = [];
+      snap.skippedKeys.push(item.issueKey);
       this.emit(entry, 'issue_skipped', {
         step: 'done',
         status: 'skipped',

@@ -14,7 +14,7 @@ const RUN_TTL_MS = 5 * 60 * 1000;
 class V2Run {
   readonly runId: string;
   readonly encoder: SseV2Encoder;
-  private clients = new Set<V2Client>();
+  private readonly clients = new Set<V2Client>();
   private ended = false;
   private evictTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -25,7 +25,9 @@ class V2Run {
   }
 
   private broadcast(frame: SseV2Frame): void {
-    for (const client of [...this.clients]) {
+    // 快照遍历：send 失败/断连时可能在回调里摘除客户端，避免遍历中被改写
+    const clients = [...this.clients];
+    for (const client of clients) {
       try {
         client.send(frame.event, frame.data);
       } catch {

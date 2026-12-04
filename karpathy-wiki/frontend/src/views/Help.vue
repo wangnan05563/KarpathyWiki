@@ -7,7 +7,7 @@ import { ElMessage } from 'element-plus';
 // T02784（PRD「与代码同源」推广）：15 个章节的文案数据整体抽到 utils/helpDocSections——
 // 页面只负责渲染；页面实名（菜单名 / 页签名 / 清理目标 / 问题分类 / 编译阶段词 / 守卫提示原文）
 // 一律由单一来源导出拼接，不再在文档里抄第二份（回归测试 help-doc-code-sync.test.ts 盯住咬合）。
-import { DOC_SECTIONS } from '../utils/helpDocSections';
+import { DOC_SECTIONS, HELP_INTRO } from '../utils/helpDocSections';
 // ===== 搜索过滤 =====
 const search = ref('');
 
@@ -175,11 +175,7 @@ onBeforeUnmount(() => {
             <div class="intro-text">
               <!-- T02475（X1）：条目标题与菜单实名同词，原名降为副标题 -->
               <h2 class="intro-title grad-text">帮助文档</h2>
-              <p class="intro-desc">
-                Karpathy Wiki 使用文档。覆盖仪表盘、投递资料、编译进度、知识浏览、知识问答、知识图谱、体检中心、
-                缓存与日志清理、页面质量清洗、配置中心、内网穿透、用户管理、技能管理、关于等全部 15 个菜单，
-                逐项说明核心功能、操作步骤、使用场景、参数配置和注意事项。
-              </p>
+              <p class="intro-desc">{{ HELP_INTRO }}</p>
             </div>
           </div>
         </div>

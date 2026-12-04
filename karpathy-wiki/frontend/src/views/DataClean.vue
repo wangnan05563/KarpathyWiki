@@ -363,7 +363,8 @@ async function loadPages() {
   loading.value = true;
   scanProgress.value = '正在加载页面数据...';
   try {
-    const res = await apiFetch(`${API_BASE}/data-clean/pages`);
+    // fields=lean：只为表格列取数，跳过 category/suggestions 等前端不消费的字段
+    const res = await apiFetch(`${API_BASE}/data-clean/pages?fields=lean`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     pages.value = await res.json();
     // T02797：错位页检测与主表格同一时机刷新（它不在 pages 里，不带上就永远不会更新）
@@ -376,7 +377,7 @@ async function loadPages() {
     // 自动重试一次：网络抖动等瞬时错误可恢复
     try {
       await new Promise(r => setTimeout(r, 1000));
-      const res = await apiFetch(`${API_BASE}/data-clean/pages`);
+      const res = await apiFetch(`${API_BASE}/data-clean/pages?fields=lean`);
       if (res.ok) { pages.value = await res.json(); scanProgress.value = '重试成功'; ElMessage.success('重试成功'); }
     } catch { ElMessage.warning('重试也失败 — 请检查服务状态'); }
   } finally { loading.value = false; }

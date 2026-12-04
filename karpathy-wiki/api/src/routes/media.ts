@@ -150,7 +150,8 @@ export function registerMediaRoute(
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { taskId } = request.params as { taskId: string };
     if (!taskId) {
-      reply.code(400).send({ error: '须提供 taskId' });
+      // 400 后必须 return：否则继续走 poll 并二次 send，触发 FST_ERR_REP_ALREADY_SENT
+      return void reply.code(400).send({ error: '须提供 taskId' });
     }
 
     try {

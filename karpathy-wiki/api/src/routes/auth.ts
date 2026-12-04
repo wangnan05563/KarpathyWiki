@@ -29,6 +29,30 @@ let auditLogPath = '';
 // false = 生产（隐藏默认口令提示、首登强制改密）。
 let localOnlyMode = false;
 
+// 登录哈希准入控制。
+// 为什么需要：PBKDF2 十万次迭代单次约占 50–80ms CPU，跑在 libuv 线程池里，而线程池
+//   （默认 4 个线程）同时承载全部 fs 操作。压测中 50 并发登录把线程池占满后，
+//   /api/stats 这类纯内存接口的 P99 也被连带抬到秒级（t50 登录 avg 3022ms）。
+// 做法：限制同时进入哈希的请求数，超出部分在事件循环内排队（不占线程）；
+//   排队不改变单请求语义——每请求仍完整做一次哈希，恒定时间防枚举的性质不变。
+// 取值 8：给 16 线程池留出一半给文件 I/O，同时保证 4 核机器上哈希吞吐不吃亏。
+const LOGIN_HASH_CONCURRENCY = 8;
+let activeLoginHashes = 0;
+const loginHashQueue: Array<() => void> = [];
+
+async function withLoginHashSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeLoginHashes >= LOGIN_HASH_CONCURRENCY) {
+    await new Promise<void>((resolve) => loginHashQueue.push(resolve));
+  }
+  activeLoginHashes++;
+  try {
+    return await task();
+  } finally {
+    activeLoginHashes--;
+    loginHashQueue.shift()?.();
+  }
+}
+
 // 初始化认证模块（在 index.ts 启动时调用一次）
 // 为什么单独导出：路由注册前需要先初始化 user-store、audit-log、中间件
 export async function initAuthModule(config: AuthConfig, vaultPath: string, localOnly = false): Promise<void> {
@@ -164,8 +188,11 @@ export function registerAuthRoute(app: FastifyInstance): void {
     const salt = user?.salt ?? dummySalt;
     const expectedHash = user?.passwordHash ?? 'dummyhash==';
     // 为什么无论用户是否存在都 await verifyPassword：保持响应时间一致
-    // 异步 pbkdf2 不再阻塞事件循环，但响应时间仍包含一次完整哈希耗时
-    const passwordOk = await verifyPassword(body.password, salt, expectedHash, cfg.pbkdf2Iterations);
+    // 异步 pbkdf2 不阻塞事件循环，但会占用 libuv 线程池；经准入队列限流，
+    // 避免登录风暴把线程池占满后拖慢所有读文件接口。
+    const passwordOk = await withLoginHashSlot(
+      () => verifyPassword(body.password, salt, expectedHash, cfg.pbkdf2Iterations),
+    );
     const passwordValid = user !== null && passwordOk;
 
     if (!user || !passwordValid) {

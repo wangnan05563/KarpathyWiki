@@ -11,6 +11,10 @@ import {
 } from '../../services/userConfig';
 import type { AuthPermission, LlmPreset } from '../../types';
 import { useMobileTheme } from '../../composables/useMobileTheme';
+// PRD R-A1：完整功能清单复用桌面侧栏的菜单单一来源（menu.ts），
+// 分组与权限口径与桌面 filterVisibleMenus 完全一致，不另建白名单。
+import { menuItems, groupMenuItems, type ViewName } from '../../config/menu';
+import { MOBILE_TABS } from '../../config/mobileTabs';
 
 // 移动端「我的」页（SRS FR-ME）：用户资料 + BYOK（AI 服务密钥）配置 + 登出。
 // BYOK 复用 services/userConfig 的 per-user IndexedDB 命名空间（密钥仅存本地，不落服务端）。
@@ -112,7 +116,40 @@ const allFeatures: Array<{ key: FeatureKey; label: string; perm: AuthPermission 
 ];
 const featureEntries = computed(() => allFeatures.filter((f) => authStore.hasPermission(f.perm)));
 
-defineEmits<{ (e: 'open-feature', key: FeatureKey): void }>();
+// ── PRD R-A1：完整功能清单 ──
+// 16 个桌面菜单在移动端的跳转能力分三类：
+//   tab     → 底部 5 Tab 已有对应视图（问答/浏览/投递），切 Tab 直达
+//   feature → MobileShell 全宽挂载的桌面视图（体检/技能/清理类），emit open-feature
+//   desktop → 移动端无承载视图，标注「请在桌面端使用」，不提供跳转
+const tabJumpKeys: Partial<Record<ViewName, (typeof MOBILE_TABS)[number]['key']>> = {
+  query: 'query',
+  browse: 'browse',
+  ingest: 'ingest',
+};
+const featureJumpKeys: ReadonlySet<string> = new Set(['health', 'skill', 'cleanup', 'dataclean']);
+
+type MenuJump = { type: 'tab'; key: (typeof MOBILE_TABS)[number]['key'] } | { type: 'feature'; key: FeatureKey } | null;
+const allMenuGroups = computed(() =>
+  groupMenuItems(menuItems.filter((m) => authStore.hasPermission(m.permission))).map((g) => ({
+    ...g,
+    items: g.items.map((m) => {
+      // jump 在渲染前算好：desktop 类为 null 渲染说明行，其余为可点击按钮
+      const jump: MenuJump = tabJumpKeys[m.key]
+        ? { type: 'tab', key: tabJumpKeys[m.key]! }
+        : featureJumpKeys.has(m.key)
+          ? { type: 'feature', key: m.key as FeatureKey }
+          : null;
+      return { ...m, jump };
+    }),
+  })),
+);
+
+const emit = defineEmits<{ (e: 'open-feature', key: FeatureKey): void; (e: 'open-tab', key: (typeof MOBILE_TABS)[number]['key']): void }>();
+
+function onClickJump(jump: Exclude<MenuJump, null>): void {
+  if (jump.type === 'tab') emit('open-tab', jump.key);
+  else emit('open-feature', jump.key);
+}
 </script>
 
 <template>
@@ -218,6 +255,40 @@ defineEmits<{ (e: 'open-feature', key: FeatureKey): void }>();
         <span>{{ f.label }}</span>
         <span class="mme-feature-arrow" aria-hidden="true">›</span>
       </button>
+    </section>
+
+    <!-- PRD R-A1：完整功能清单——16 个桌面菜单按分组全量列出，分组与权限口径同桌面侧栏。
+         可直达项（问答/浏览/投递切 Tab，体检/技能/清理挂桌面视图）可点跳转；
+         移动端无承载视图的项标注「请在桌面端使用」，不让用户误以为功能缺失。 -->
+    <section class="mme-card mme-all-features">
+      <div class="mme-card-head">
+        <h2 class="mme-card-title">全部功能</h2>
+        <span class="mme-theme-hint">与桌面端一致</span>
+      </div>
+      <p class="mme-card-desc">所有功能的完整清单。部分管理功能需在桌面端操作。</p>
+      <div v-for="g in allMenuGroups" :key="g.key" class="mme-af-group">
+        <h3 class="mme-af-group-title">{{ g.label }}</h3>
+        <div
+          v-for="m in g.items"
+          :key="m.key"
+          class="mme-af-item"
+          :class="{ desktop: !m.jump }"
+        >
+          <button
+            v-if="m.jump"
+            class="mme-af-btn"
+            type="button"
+            @click="onClickJump(m.jump)"
+          >
+            <span>{{ m.label }}</span>
+            <span class="mme-af-arrow" aria-hidden="true">›</span>
+          </button>
+          <template v-else>
+            <span class="mme-af-name">{{ m.label }}</span>
+            <span class="mme-af-desktop-note">请在桌面端使用</span>
+          </template>
+        </div>
+      </div>
     </section>
 
     <button class="mme-logout" type="button" @click="logout">退出登录</button>
@@ -498,6 +569,80 @@ select.mme-input {
   color: var(--m-text-3, #9aa0a6);
   font-size: 18px;
   line-height: 1;
+}
+
+/* PRD R-A1：完整功能清单——按桌面侧栏同款分组呈现 */
+.mme-all-features {
+  gap: 10px;
+}
+
+.mme-af-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mme-af-group-title {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--m-muted, #777777);
+}
+
+.mme-af-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+/* 可跳转项：整行按钮，样式与「功能入口」一致 */
+.mme-af-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--m-surface, #ffffff);
+  border: 1px solid var(--m-border, #ececee);
+  color: var(--m-text, #111111);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: var(--m-font, var(--font-body));
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mme-af-btn:active {
+  background: var(--m-border, #ececee);
+}
+
+.mme-af-arrow {
+  color: var(--m-text-3, #9aa0a6);
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* 桌面专属项：说明行 + 不可点，避免用户误以为功能缺失 */
+.mme-af-item.desktop {
+  padding: 0 12px;
+}
+
+.mme-af-name {
+  flex: 1;
+  font-size: 14px;
+  color: var(--m-text-3, #9aa0a6);
+}
+
+.mme-af-desktop-note {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--m-muted, #777777);
+  background: var(--m-fill, #f4f5f7);
+  padding: 3px 8px;
+  border-radius: 6px;
 }
 
 .mme-logout {

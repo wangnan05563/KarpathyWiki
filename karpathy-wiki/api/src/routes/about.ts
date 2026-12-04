@@ -170,6 +170,29 @@ function readGitSha(): string {
   }
 }
 
+// 进程级元信息缓存。
+// 为什么可以永久缓存：版本号/构建日期/Git SHA 只在构建或发版时变化，而变化必然伴随进程重启。
+// 为什么必须缓存：readGitSha 走同步 execSync，单次约 300ms 的事件循环阻塞——
+//   压测中 /api/about 平均 293ms、P99 722ms 全由它造成，而该接口被前端轮询高频调用。
+interface AboutMeta {
+  version: string;
+  buildDate: string;
+  gitSha: string;
+}
+
+let aboutMetaPromise: Promise<AboutMeta> | null = null;
+
+// 首次调用计算并复用同一 Promise：并发首请求共享一次 git 调用，不会出现惊群。
+function getAboutMeta(): Promise<AboutMeta> {
+  if (!aboutMetaPromise) {
+    aboutMetaPromise = (async () => {
+      const [version, buildDate] = await Promise.all([readVersion(), readBuildDate()]);
+      return { version, buildDate, gitSha: readGitSha() };
+    })();
+  }
+  return aboutMetaPromise;
+}
+
 // GitHub Releases API 主机固定：仓库名只拼进路径，不接受客户端传入的任意 URL（结构白名单）。
 const GITHUB_API_BASE = 'https://api.github.com';
 
@@ -265,6 +288,57 @@ function resolveGithubToken(cfg: UpdateConfig): string {
 // sha256：GitHub 为 release asset 提供 digest（sha256:<hex>），与下载字节同源、
 //   又独立于资产下载主机，可在不改发布链的前提下作为完整性锚点。旧资产无该字段时留空，
 //   前端按既有"声明了才校验"语义跳过（见文件头）。
+/** 限流提示文案：剩余额度为 0 时附带重置时间，便于用户安排重试。 */
+function describeRateLimit(res: Response): string {
+  const remaining = res.headers?.get?.('x-ratelimit-remaining');
+  if (remaining !== '0') return `HTTP ${res.status}`;
+  const reset = res.headers?.get?.('x-ratelimit-reset');
+  const resetText = reset && /^\d+$/.test(reset) ? new Date(Number(reset) * 1000).toISOString() : '';
+  return `HTTP ${res.status}${resetText ? `（GitHub API 限额已用尽，重置于 ${resetText}）` : '（GitHub API 限额已用尽）'}`;
+}
+
+/** 取第一个带下载地址的资产；摘要必须与该资产同源，否则安装包与校验值错配。
+ *  本项目 release 只挂一个安装包，因此取首个可用资产即可。 */
+function pickReleaseAsset(assets: unknown): { downloadUrl: string; sha256: string } {
+  const list = Array.isArray(assets) ? assets : [];
+  for (const asset of list) {
+    const rec = asset as Record<string, unknown> | null;
+    const url = str(rec?.browser_download_url);
+    if (url) return { downloadUrl: url, sha256: parseAssetDigest(rec?.digest) };
+  }
+  return { downloadUrl: '', sha256: '' };
+}
+
+/** 发请求：带 Token 时走认证请求（5000 次/小时），避免与同出口 IP 的匿名请求共享 60 次/小时配额；
+ *  Token 只放 Authorization 头，不进 URL/日志。 */
+async function requestGithubRelease(repo: string, cfg: UpdateConfig, signal: AbortSignal): Promise<Response> {
+  const token = resolveGithubToken(cfg);
+  const headers: Record<string, string> = {
+    'User-Agent': UPDATE_UA,
+    Accept: 'application/vnd.github+json',
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  try {
+    return await fetch(`${GITHUB_API_BASE}/repos/${repo}/releases/latest`, { signal, headers });
+  } catch (err) {
+    throw new UpdateSourceError('network', err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** 读取并校验响应体形态：失败统一归为 response 类错误，供前端如实提示。 */
+async function readReleaseJson(res: Response): Promise<Record<string, unknown>> {
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new UpdateSourceError('response', 'GitHub 响应不是合法 JSON');
+  }
+  if (!data || typeof data !== 'object') {
+    throw new UpdateSourceError('response', 'GitHub 响应不是对象');
+  }
+  return data as Record<string, unknown>;
+}
+
 async function fetchGithubRelease(cfg: UpdateConfig): Promise<UpdateManifest> {
   const repo = (cfg.githubRepo ?? '').trim();
   // T05702：仓库形态非法属配置错误，不是网络不可达
@@ -273,63 +347,18 @@ async function fetchGithubRelease(cfg: UpdateConfig): Promise<UpdateManifest> {
   const timeoutMs = cfg.timeoutMs ?? 8000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    let res: Response;
-    try {
-      // T06055：带 Token 时走认证请求（5000 次/小时），避免与同出口 IP 的匿名请求
-      // 共享 60 次/小时配额；Token 只放 Authorization 头，不进 URL/日志。
-      const token = resolveGithubToken(cfg);
-      const headers: Record<string, string> = {
-        'User-Agent': UPDATE_UA,
-        Accept: 'application/vnd.github+json',
-      };
-      if (token) headers.Authorization = `Bearer ${token}`;
-      res = await fetch(`${GITHUB_API_BASE}/repos/${repo}/releases/latest`, {
-        signal: controller.signal,
-        headers,
-      });
-    } catch (err) {
-      throw new UpdateSourceError('network', err instanceof Error ? err.message : String(err));
-    }
+    const res = await requestGithubRelease(repo, cfg, controller.signal);
     // 404 = 仓库尚无 published Release（本单用户实际遇到的场景），
     // 403/429 = 限流（未认证 60 次/小时耗尽，或 Token 失效/权限不足），
     // 5xx = 上游故障；都不是"网络不可达"，带状态码交给前端如实提示。
     if (res.status === 403 || res.status === 429) {
-      const remaining = res.headers?.get?.('x-ratelimit-remaining');
-      const reset = res.headers?.get?.('x-ratelimit-reset');
-      const resetText = reset && /^\d+$/.test(reset)
-        ? new Date(Number(reset) * 1000).toISOString()
-        : '';
-      const detail = `HTTP ${res.status}${remaining === '0' ? '（GitHub API 限额已用尽' + (resetText ? `，重置于 ${resetText}` : '') + '）' : ''}`;
-      throw new UpdateSourceError('rate_limit', `github releases HTTP ${res.status}`, detail);
+      throw new UpdateSourceError('rate_limit', `github releases HTTP ${res.status}`, describeRateLimit(res));
     }
     if (!res.ok) {
       throw new UpdateSourceError('http', `github releases HTTP ${res.status}`, `HTTP ${res.status}`);
     }
-    let data: Record<string, unknown>;
-    try {
-      data = (await res.json()) as Record<string, unknown>;
-    } catch {
-      throw new UpdateSourceError('response', 'GitHub 响应不是合法 JSON');
-    }
-    if (!data || typeof data !== 'object') {
-      throw new UpdateSourceError('response', 'GitHub 响应不是对象');
-    }
-    // 取第一个带下载地址的资产（本项目 release 只挂一个安装包）；无资产时回退 release 页，
-    // 让前端"打开 release 页"分支仍可用，而不是拿到空串后卡在无动作状态。
-    // 摘要必须与选中的资产同源，不能拿别的资产的 digest——否则安装包与校验值错配，
-    // 正常下载也会被判 hash 失败。
-    const assets = Array.isArray(data.assets) ? data.assets : [];
-    let downloadUrl = '';
-    let sha256 = '';
-    for (const asset of assets) {
-      const rec = asset as Record<string, unknown> | null;
-      const url = str(rec?.browser_download_url);
-      if (url) {
-        downloadUrl = url;
-        sha256 = parseAssetDigest(rec?.digest);
-        break;
-      }
-    }
+    const data = await readReleaseJson(res);
+    const { downloadUrl, sha256 } = pickReleaseAsset(data.assets);
     return {
       version: str(data.tag_name),
       downloadUrl: downloadUrl || str(data.html_url),
@@ -413,17 +442,56 @@ function localData(
   };
 }
 
+/** 远端可用时的检查结果：最新版高于当前版本才判 has_update=true。 */
+function buildUpdateData(current: string, manifest: UpdateManifest, channel: 'manifest' | 'github'): CheckUpdateData {
+  const latest = manifest.version || current;
+  const hasUpdate = compareVersions(latest, current) > 0;
+  return {
+    current,
+    latest,
+    has_update: hasUpdate,
+    release_url: hasUpdate ? manifest.downloadUrl : '',
+    download_url: hasUpdate ? manifest.downloadUrl : '',
+    sha256: hasUpdate ? manifest.sha256 : '',
+    published_at: manifest.publishedAt || '',
+    checked_at: new Date().toISOString(),
+    source: channel === 'github' ? 'github' : 'remote',
+  };
+}
+
+/** 远端检查失败：T05702 不再吞掉异常，把细分原因透传给前端做准确提示。 */
+function buildUpdateError(current: string, err: unknown): CheckUpdateData {
+  const data = localData(current, 'local-fallback', 'remote-error');
+  const failure = classifyUpdateError(err);
+  data.error_kind = failure.kind;
+  data.error_detail = failure.detail;
+  return data;
+}
+
+/** 通道未启用/未配置：T04568 区分「显式关闭」与「启用但没填通道」，前端据此给出可操作提示。
+ *  不静默改写用户配置——升级安装的 config.json 里 enabled=false 是显式状态，
+ *  自动翻成 true 会背着管理员发外网请求。 */
+function buildUpdateLocal(current: string, updateCfg: UpdateConfig | undefined): CheckUpdateData {
+  const reason = updateCfg?.enabled === false ? 'disabled' : 'unconfigured';
+  return localData(current, 'local', reason);
+}
+
+/** T05702：失败结果不进缓存（否则用户点「重试」在 TTL 内拿到的仍是旧失败）；
+ *  成功结果按 TTL 缓存，避免前端轮询重复打外网。 */
+function rememberUpdateResult(data: CheckUpdateData, now: number): void {
+  checkUpdateCache = data.source === 'local-fallback' ? null : { data, ts: now };
+}
+
 export function registerAboutRoute(app: FastifyInstance, config: AppConfig): void {
   // GET /api/about：返回系统元信息。所有字段失败时回退安全值，UI 不白屏。
   app.get('/api/about', async (_req: FastifyRequest, reply: FastifyReply) => {
-    const [version, buildDate] = await Promise.all([readVersion(), readBuildDate()]);
-    const gitSha = readGitSha();
+    const meta = await getAboutMeta();
 
     reply.send({
       product: 'Karpathy Wiki',
-      version,
-      build_date: buildDate,
-      git_sha: gitSha,
+      version: meta.version,
+      build_date: meta.buildDate,
+      git_sha: meta.gitSha,
       node: process.versions.node,
       platform: process.platform,
     });
@@ -439,7 +507,8 @@ export function registerAboutRoute(app: FastifyInstance, config: AppConfig): voi
       return reply.send(checkUpdateCache.data);
     }
 
-    const current = await readVersion();
+    // 复用 /api/about 的进程级缓存，check-update 不必再单独读盘取版本
+    const current = (await getAboutMeta()).version;
     const updateCfg = config.update;
     const channel = updateChannel(updateCfg);
 
@@ -447,42 +516,15 @@ export function registerAboutRoute(app: FastifyInstance, config: AppConfig): voi
     if (channel && updateCfg) {
       try {
         const manifest = await fetchManifest(updateCfg);
-        const latest = manifest.version || current;
-        const hasUpdate = compareVersions(latest, current) > 0;
-        data = {
-          current,
-          latest,
-          has_update: hasUpdate,
-          release_url: hasUpdate ? manifest.downloadUrl : '',
-          download_url: hasUpdate ? manifest.downloadUrl : '',
-          sha256: hasUpdate ? manifest.sha256 : '',
-          published_at: manifest.publishedAt || '',
-          checked_at: new Date().toISOString(),
-          source: channel === 'github' ? 'github' : 'remote',
-        };
+        data = buildUpdateData(current, manifest, channel);
       } catch (err) {
-        // T05702：不再吞掉异常，把细分原因透传给前端做准确提示
-        data = localData(current, 'local-fallback', 'remote-error');
-        const failure = classifyUpdateError(err);
-        data.error_kind = failure.kind;
-        data.error_detail = failure.detail;
+        data = buildUpdateError(current, err);
       }
     } else {
-      // T04568：区分「显式关闭」与「启用但没填通道」，前端据此给出可操作提示。
-      // 不静默改写用户配置——升级安装的 config.json 里 enabled=false 是用户/旧默认的
-      // 显式状态，自动翻成 true 会背着管理员发外网请求。
-      const reason = updateCfg?.enabled === false ? 'disabled' : 'unconfigured';
-      data = localData(current, 'local', reason);
+      data = buildUpdateLocal(current, updateCfg);
     }
 
-    // T05702：失败结果不进缓存。旧实现连失败都缓存 5 分钟，用户点「重试」在缓存期内
-    // 拿到的仍是旧失败（文案却写「可重试」），远端恢复后也要等满 TTL 才生效。
-    // 成功结果仍按 TTL 缓存，避免前端 5 分钟轮询重复打外网。
-    if (data.source === 'local-fallback') {
-      checkUpdateCache = null;
-    } else {
-      checkUpdateCache = { data, ts: now };
-    }
+    rememberUpdateResult(data, now);
     return reply.send(data);
   });
 

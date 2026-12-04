@@ -70,7 +70,7 @@ interface JobEntry {
 }
 
 export class CompileJobManager {
-  private jobs = new Map<string, JobEntry>();
+  private readonly jobs = new Map<string, JobEntry>();
 
   // 启动作业并在后台执行。runner 内的 emit 与 cancelled 由本管理器注入。
   start(kind: CompileJobKind, runner: CompileJobRunner): CompileJobSnapshot {
@@ -161,8 +161,10 @@ export class CompileJobManager {
     if (entry.buffer.length > MAX_BUFFER_EVENTS) {
       entry.buffer.splice(0, entry.buffer.length - MAX_BUFFER_EVENTS);
     }
-    // 复制一份再遍历：onEvent 内部可能触发 unsubscribe（连接 close）
-    for (const sink of [...entry.subscribers]) {
+    // 复制一份再遍历：onEvent 内部可能触发 unsubscribe（连接 close），
+    // 用快照避免遍历过程中集合被增删导致的漏发。
+    const sinks = [...entry.subscribers];
+    for (const sink of sinks) {
       if (sink.isAborted()) {
         entry.subscribers.delete(sink);
         continue;
@@ -172,7 +174,8 @@ export class CompileJobManager {
   }
 
   private finish(entry: JobEntry): void {
-    for (const sink of [...entry.subscribers]) {
+    const sinks = [...entry.subscribers];
+    for (const sink of sinks) {
       if (!sink.isAborted()) sink.end();
     }
     entry.subscribers.clear();

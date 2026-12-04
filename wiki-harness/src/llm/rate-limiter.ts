@@ -204,9 +204,7 @@ let shared: RateLimiter | null = null;
 export function getSharedRateLimiter(cfg?: Partial<RateLimitConfig>): RateLimiter | null {
   // 未配置 rateLimit 的 adapter 视为禁用（不借用别人的闸），保持各自历史行为
   if (!cfg) return null;
-  if (!shared) {
-    shared = new RateLimiter(cfg);
-  }
+  shared ??= new RateLimiter(cfg);
   return shared;
 }
 

@@ -16,6 +16,12 @@ import type {
   UrlPageCompilePayload
 } from '../types';
 
+/** 编译端点选择：单文件 / 批量 / URL 逐页三个端点，SSE 事件同构（进度统计无需按端点分支） */
+function compileEndpoint(isBatch: boolean, isUrlPages: boolean): string {
+  if (!isBatch) return `${API_BASE}/compile`;
+  return isUrlPages ? `${API_BASE}/compile/url-pages` : `${API_BASE}/compile/batch`;
+}
+
 // §优化方案3：编译状态持久化 localStorage key
 // 为什么单独抽常量：便于统一管理与未来重命名，避免散落字符串字面量
 const COMPILE_STATE_STORAGE_KEY = 'wiki:compile:state';
@@ -799,9 +805,7 @@ export const useCompileStore = defineStore('compile', () => {
     // T05721：URL 逐页编译走专用 JSON 端点，与文件夹上传的 multipart 端点分开。
     // 两者 SSE 事件同构，isBatchMode / BatchProgressBar 的统计逻辑无需分支。
     const isUrlPages = !isFormData && 'pages' in payload;
-    const endpoint = isBatchMode.value
-      ? (isUrlPages ? `${API_BASE}/compile/url-pages` : `${API_BASE}/compile/batch`)
-      : `${API_BASE}/compile`;
+    const endpoint = compileEndpoint(isBatchMode.value, isUrlPages);
     let fatal: string | null = null;
     try {
       // 必须走 apiFetch：T03611 原件留存按登录用户归属，裸 fetch 不带 Bearer 时

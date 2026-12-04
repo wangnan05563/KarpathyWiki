@@ -234,6 +234,52 @@ const MATRIX: MatrixEntry[] = [
     reason: '用户表不在删除面内。',
   },
   {
+    file: 'publish/builder.ts',
+    writes: 'BuildLock → mkdir/open/writeFile/rm；buildSnapshot → staging/render-cache/site/manifest 写入与提交重命名',
+    verdict: 'outside',
+    samples: [
+      path.join(DATA, 'publish', 'spaces', 'sp-12345678', 'build.lock'),
+      path.join(DATA, 'publish', 'spaces', 'sp-12345678', 'render-cache', 'page.json'),
+      path.join(DATA, 'publish', 'spaces', 'sp-12345678', 'snapshots', 'snap-12345678', 'site', 'index.html'),
+    ],
+    reason:
+      '构建锁、渲染缓存、staging 与封存快照均由 PublishStore.spaceDir/snapshotDir 派生到 data/publish/。'
+      + '模块只删除自己的 build.lock 与 staging；既不写 vault/raw，也不写 .harness 删除面。',
+  },
+  {
+    file: 'publish/git-export.ts',
+    writes: '裸仓库初始化、GIT_INDEX_FILE 写入、update-ref、finally 删除临时 index',
+    verdict: 'outside',
+    samples: [
+      path.join(DATA, 'publish', 'git-exports', 'sp-12345678.git', 'HEAD'),
+      path.join(DATA, 'publish', 'git-exports', 'sp-12345678-snap-12345678.index'),
+    ],
+    reason: '裸仓库与临时 index 都固定落 data/publish/git-exports/；快照只作为 work-tree 读取，清理面不覆盖该目录。',
+  },
+  {
+    file: 'publish/store.ts',
+    writes: 'ensure/writeJsonAtomic/audit → mkdir/writeFile/rm/rename/appendFile',
+    verdict: 'outside',
+    samples: [
+      path.join(DATA, 'publish', 'spaces', 'sp-12345678', 'space.json'),
+      path.join(DATA, 'publish', 'spaces', 'sp-12345678', 'share-tokens.json'),
+      path.join(DATA, 'publish', 'audit.log'),
+    ],
+    reason:
+      'PublishStore.root 固定为 data/publish，空间元数据、快照指针、回执、Token、通知与审计均从这里派生；'
+      + 'writeJsonAtomic 只替换调用方传入的发布元数据文件。',
+  },
+  {
+    file: 'publish/token.ts',
+    writes: 'init → token-secret.key；withLock → share-tokens.lock 的创建、回收与删除',
+    verdict: 'outside',
+    samples: [
+      path.join(DATA, 'publish', 'token-secret.key'),
+      path.join(DATA, 'publish', 'spaces', 'sp-12345678', 'share-tokens.lock'),
+    ],
+    reason: '签名密钥与跨进程 Token 锁都在发布根下；Token 记录经 PublishStore 持久化，锁文件删除不触及任何清理面。',
+  },
+  {
     file: 'data-clean/scheduler-manager.ts',
     writes: 'save → fs.writeFile(data-clean-schedules.json)',
     verdict: 'outside',

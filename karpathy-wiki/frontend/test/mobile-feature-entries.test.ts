@@ -104,6 +104,62 @@ describe('MobileMe 功能入口（T02914）', () => {
   });
 });
 
+describe('MobileMe 完整功能清单（PRD R-A1）', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    localStorage.clear();
+  });
+
+  async function mountMe(permissions: string[]) {
+    const authStore = useAuthStore();
+    authStore.token = 'ra1';
+    authStore.user = makeUser(permissions);
+    const w = mount(MobileMe, { global: { plugins: [] } });
+    await flushPromises();
+    return w;
+  }
+
+  it('清单按桌面侧栏同款分组渲染，desktop 项带「请在桌面端使用」且不可点', async () => {
+    // config 菜单复用 dashboard 权限点（menu.ts 既有口径），故系统组也会出现
+    const w = await mountMe(['query', 'browse', 'ingest', 'dashboard', 'graph']);
+    // 分组标题沿用 menu.ts 的四组定义（知识/生产/运维/系统），权限外组不渲染
+    const groupTitles = w.findAll('.mme-af-group-title').map((t) => t.text());
+    expect(groupTitles).toEqual(['知识', '生产', '系统']);
+    // tab 直达项（问答/浏览/投递）渲染为按钮
+    const btnLabels = w.findAll('.mme-af-btn').map((b) => b.text().replace('›', '').trim());
+    expect(btnLabels).toEqual(['知识浏览', '知识问答', '投递资料']);
+    // desktop 项（仪表盘/图谱/配置中心）为说明行：带标注、无按钮
+    expect(w.findAll('.mme-af-desktop-note').map((n) => n.text())).toEqual(['请在桌面端使用', '请在桌面端使用', '请在桌面端使用']);
+    const desktopNames = w.findAll('.mme-af-name').map((n) => n.text());
+    expect(desktopNames).toEqual(['仪表盘', '知识图谱', '配置中心']);
+  });
+
+  it('tab 类条目点击 emit open-tab，feature 类条目点击 emit open-feature', async () => {
+    const w = await mountMe(['query', 'ingest', 'skill']);
+    const btns = w.findAll('.mme-af-btn');
+    const byLabel = (label: string) => btns.find((b) => b.text().includes(label))!;
+    await byLabel('知识问答').trigger('click');
+    expect(w.emitted('open-tab')).toEqual([['query']]);
+    await byLabel('投递资料').trigger('click');
+    expect(w.emitted('open-tab')![1]).toEqual(['ingest']);
+    await byLabel('技能管理').trigger('click');
+    expect(w.emitted('open-feature')).toEqual([['skill']]);
+  });
+
+  it('无权限项不出现在完整清单中（权限口径与桌面 filterVisibleMenus 一致）', async () => {
+    const w = await mountMe(['query']);
+    expect(w.text()).toContain('全部功能');
+    expect(w.text()).not.toContain('用户管理');
+    expect(w.text()).not.toContain('内网穿透');
+    expect(w.text()).not.toContain('体检中心');
+  });
+
+  it('全量权限（16 菜单权限齐）时四个分组全部渲染', async () => {
+    const w = await mountMe(['dashboard', 'browse', 'query', 'graph', 'ingest', 'progress', 'publish', 'health', 'cleanup', 'skill', 'tunnel', 'users', 'help', 'about']);
+    expect(w.findAll('.mme-af-group-title').map((t) => t.text())).toEqual(['知识', '生产', '运维', '系统']);
+  });
+});
+
 describe('MobileShell 功能视图承载（T02914）', () => {
   beforeEach(() => {
     setActivePinia(createPinia());

@@ -8,6 +8,8 @@ import { PAGE_DIRS, isPageFile } from '../vault/page-scope.js';
 // O7：缓存命中率/重算耗时与索引同步情况，让容量问题可在页面上直接定位
 import { getDerivedCacheStats } from '../utils/derived-cache.js';
 import { getIndexSyncInfo } from '../search/indexed-search.js';
+// M4：编译队列观测（读接口不持编译锁，这里用排队数据区分「锁等待」与「资源竞争」）
+import { getCompileQueueStats } from '../compile-queue.js';
 
 // O4：运行态内存快照，供仪表盘/巡检观察驻留内存走向
 // 为什么不用 process.memoryUsage.rss 之类带小数：前端按 MB 展示，保留 1 位小数即可
@@ -99,6 +101,7 @@ export function registerStatsRoute(app: FastifyInstance, vault: VaultService) {
         process: collectRuntimeMetrics(),
         caches: getDerivedCacheStats(),
         searchIndex: getIndexSyncInfo(),
+        compileQueue: getCompileQueueStats(),
       });
     } catch (err: unknown) {
       return void reply.code(500).send({

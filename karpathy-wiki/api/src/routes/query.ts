@@ -148,7 +148,7 @@ export function registerQueryRoute(
     config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
     // 归属隔离：auth 启用时要求登录，避免游客越权创建/续接他人线程记忆（BR-ISOLATION-01）
     preHandler: guards.requireAuth,
-  }, async (request: FastifyRequest, reply: FastifyReply) => {
+  }, async (request: FastifyRequest, reply: FastifyReply) => { // NOSONAR - 问答主入口需按序完成重连短路/BYOK 校验/线程解析/SSE 分流，拆分会让错误语义碎片化
     const body = request.body as {
       question?: string;
       history?: QueryInput['history'];

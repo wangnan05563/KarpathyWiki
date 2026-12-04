@@ -17,7 +17,9 @@ interface DocTab {
   loading: boolean;
 }
 
-const props = defineProps<{ tabs: DocTab[]; activePath: string }>();
+// dirtyPaths：有未保存编辑的 Tab 路径集合（PRD R-E4）。由父组件计算传入，
+// 本组件只负责渲染圆点，不感知编辑状态，避免把 Browse 的编辑逻辑耦合进来。
+const props = defineProps<{ tabs: DocTab[]; activePath: string; dirtyPaths?: string[] }>();
 const emit = defineEmits<{
   (e: 'switch', path: string): void;
   (e: 'close', path: string): void;
@@ -98,6 +100,10 @@ function handleClick(tab: DocTab): void {
   emit('switch', tab.path);
 }
 
+function isDirty(path: string): boolean {
+  return props.dirtyPaths?.includes(path) ?? false;
+}
+
 function handleClose(): void {
   closeMenu();
   emit('close', menu.value.path);
@@ -143,7 +149,7 @@ onBeforeUnmount(() => {
         class="doc-tab"
         :class="{ active: tab.path === activePath, pinned: tab.pinned, 'drag-over': dragOverPath === tab.path }"
         role="tab"
-        :aria-label="tab.name"
+        :aria-label="tab.name + (isDirty(tab.path) ? '（有未保存的修改）' : '')"
         :aria-selected="tab.path === activePath"
         :tabindex="tab.path === activePath ? 0 : -1"
         :draggable="!tab.pinned"
@@ -161,7 +167,9 @@ onBeforeUnmount(() => {
         @dragend="onDragEnd"
       >
         <el-icon v-if="tab.pinned" class="tab-pin" :size="12"><Paperclip /></el-icon>
-        <span class="tab-name" :title="tab.path">{{ tab.name }}</span>
+        <span class="tab-name" :title="isDirty(tab.path) ? tab.path + '（有未保存的修改）' : tab.path">{{ tab.name }}</span>
+        <!-- PRD R-E4：未保存圆点。用 aria-hidden 隐藏装饰点本身，语义由 tab 的 aria-label 承担 -->
+        <span v-if="isDirty(tab.path)" class="tab-dirty-dot" aria-hidden="true" />
         <button
           type="button"
           class="tab-close"
@@ -280,6 +288,16 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* PRD R-E4：未保存圆点——固定在名称左侧，用警示色与固定别针区分 */
+.tab-dirty-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pink-readable, var(--neon-magenta));
+  margin-left: 1px;
 }
 
 /* 关闭按钮：原生 button 重置为图标按钮，hover 才明显，避免误触 */

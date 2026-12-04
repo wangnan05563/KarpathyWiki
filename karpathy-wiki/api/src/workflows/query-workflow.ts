@@ -5,7 +5,7 @@ import type { VaultService } from '../vault/vault-service.js';
 import type { QueryInput, AnswerChunk, ThinkingChunk, WebRef, WebSearchConfig, ToolsConfig, MediaConfig, MediaImageUserConfig, AppConfig, QueryGraphExpandConfig } from '../types.js';
 import { searchPages, type SearchHit } from '../search-util.js';
 // T04072 命中页一跳图拓：沿 wikilink/反向链接取邻居摘要，邻居不算一手命中（不给 slot）
-import { expandNeighbors } from '../search/graph-expand.js';
+import { expandNeighbors, type NeighborHit } from '../search/graph-expand.js';
 // T04066 问答接入混合检索：BYOK embedding 配置随问答请求携带，命中时改走 FR-20 双路召回（含懒索引）
 import { hybridSearch, type EmbeddingConfig } from '../search/hybrid-search.js';
 // T04100：与 /api/search 同源的 mtime 增量同步（不新建第二套同步/缓存口径）
@@ -877,6 +877,22 @@ async function* queryWithHarnessStream( // NOSONAR - S107 - 函数签名需要�
 // 直接调 searchPages 拿到 Top-K 相关页面，拼到 prompt 里让 LLM 单轮回答。
 // 无工具循环、无 ReAct，故障面小，给用户一个降级但可用的回答。
 // 实现关键：复用 harnessConfig 的 llm 配置，但 tools=[] + maxSteps=1 强制单轮。
+/** 邻居链接方向的中文标签 */
+function viaLabel(via: NeighborHit['via']): string {
+  if (via === 'outlink') return '正文链接';
+  if (via === 'backlink') return '反向链接';
+  return '双向链接';
+}
+
+/** 一跳邻居分区：只给摘要、单独成段，避免与一手依据混淆 */
+function buildNeighborSection(neighbors: NeighborHit[]): string {
+  if (neighbors.length === 0) return '';
+  const lines = neighbors
+    .map((n) => `- [[${n.title}]]（${n.path}，${viaLabel(n.via)}）：${n.snippet}`)
+    .join('\n');
+  return `\n## 关联参考（一跳邻居，仅摘要，供线索参考）\n${lines}\n`;
+}
+
 async function* queryWithSearchFallback(
   harnessConfig: HarnessConfig,
   vault: VaultService,
@@ -929,11 +945,7 @@ async function* queryWithSearchFallback(
       options.neighborSink.push(n.path);
     }
   }
-  const neighborSection = neighbors.length > 0
-    ? `\n## 关联参考（一跳邻居，仅摘要，供线索参考）\n${neighbors
-      .map((n) => `- [[${n.title}]]（${n.path}，${n.via === 'outlink' ? '正文链接' : n.via === 'backlink' ? '反向链接' : '双向链接'}）：${n.snippet}`)
-      .join('\n')}\n`
-    : '';
+  const neighborSection = buildNeighborSection(neighbors);
 
   // 3. 构造单轮 prompt：检索结果 + 用户问题（+ 用户已确认的意图）
   const intentHint = input.confirmedIntent
@@ -1364,7 +1376,18 @@ const NO_COVERAGE_PATTERN = /^search fallback: (no hits|all page reads failed)$/
 
 // 记日志前先把疑似密钥抹掉：provider 的错误信息有时会把请求 URL 整条回显，
 // BYOK 场景下那条 URL 可能就带着用户自己的 key。兜底归因不该顺手把密钥写进日志文件。
-const SECRET_PATTERN = /(sk-[A-Za-z0-9_-]{6,}|Bearer\s+\S+|(?:api[_-]?key|access[_-]?token|secret|key|token)=[^\s&]+)/gi;
+// 脱敏口径：拆成三条简单正则（单条复杂度与回溯风险都更低），逐条独立替换。
+// 字符类只写小写：外层用 'i' 标志时 [A-Za-z] 等价于 [a-z]，重复声明大小写会被判为冗余。
+const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
+  /sk-[a-z0-9_-]{6,}/i, // 显式 sk- 前缀密钥
+  /Bearer\s+\S+/i, // Authorization: Bearer <token>
+  /(?:api[_-]?key|access[_-]?token|secret|key|token)=[^\s&]+/i, // 键值对里的凭据
+];
+
+/** 把疑似凭据片段替换为占位符；仅用于服务端日志，不改变用户可见文案。 */
+function redactSecrets(text: string): string {
+  return SECRET_PATTERNS.reduce((acc, re) => acc.replace(new RegExp(re.source, 'gi'), '[已脱敏]'), text);
+}
 
 export type QueryFailureKind = 'no_coverage' | 'service_error';
 
@@ -1379,7 +1402,7 @@ export interface QueryFailure {
 
 export function describeQueryFailure(level: QueryFailure['level'], err: unknown): QueryFailure {
   const message = err instanceof Error ? err.message : String(err);
-  const reason = message.split('\n')[0].slice(0, 160).replaceAll(SECRET_PATTERN, '[已脱敏]');
+  const reason = redactSecrets(message.split('\n')[0].slice(0, 160));
   if (NO_COVERAGE_PATTERN.test(message)) {
     return {
       level,
@@ -1450,6 +1473,16 @@ export function emptyAnswerFailure(level: QueryFailure['level']): QueryFailure {
   };
 }
 
+/** 失败文案里的「尝试结果」小节：三种形态各自只讲自己那件事。
+ *   - 降级被跳过：说明受同一限制约束（别让人以为降级没跑）
+ *   - 空答案：两级都走完但零正文（该查模型侧输出而不是网络）
+ *   - 其余：两次尝试都没完成 */
+function describeAttempts(fallbackSkipped: boolean, emptyAnswer: boolean): string {
+  if (fallbackSkipped) return '深度问答未完成，降级检索受同一个限制约束、已跳过';
+  if (emptyAnswer) return '深度问答与降级检索都没有拿到答案正文';
+  return '深度问答与降级检索两次尝试都没有完成';
+}
+
 export function composeFallbackText(failures: readonly QueryFailure[], fallbackSkipped = false): string {
   // 定性看「最后一级」（降级链第 2 级）的失败原因：它是「纯检索 + 单轮生成」，
   // 由它说「没检索到」就是库里真没有；此时 harness 的异常只补一句，不抢主线。
@@ -1468,11 +1501,7 @@ export function composeFallbackText(failures: readonly QueryFailure[], fallbackS
   // T04456：空答案那一路要说「没拿到正文」而不是「两次尝试都没完成」——两级其实都走完了，
   // 只是谁也没吐出正文；混着说会把人支去查网络，而该查的是模型侧的输出设置。
   const emptyAnswer = proximate?.category === EMPTY_ANSWER_CATEGORY;
-  const attempts = fallbackSkipped
-    ? '深度问答未完成，降级检索受同一个限制约束、已跳过'
-    : emptyAnswer
-      ? '深度问答与降级检索都没有拿到答案正文'
-      : '深度问答与降级检索两次尝试都没有完成';
+  const attempts = describeAttempts(fallbackSkipped, emptyAnswer);
   // 日志指针按 failures 里真实记下的原因拼：混着空答案与抛错时（第 1 级空、第 2 级炸）
   // 固定写 harness-failed / fallback-failed 会让用户去 grep 一个不存在的阶段名。
   const stages = fallbackSkipped
@@ -1580,12 +1609,12 @@ export async function* queryWorkflow(
     // T04456：迭代器正常走完但零正文（模型回空内容/仅空白）不算成功。
     // 关闭 answer 输出时零正文是预期内的，不能拿它当失败去降级。
     harnessSucceeded = harnessAnswerBodies > 0 || !shouldEmit('answer', outputModes);
-    if (!harnessSucceeded) {
+    if (harnessSucceeded) {
+      stage('harness-done');
+    } else {
       const failure = emptyAnswerFailure('harness');
       failures.push(failure);
       stage('harness-empty-answer', { kind: failure.kind, category: failure.category, reason: failure.reason });
-    } else {
-      stage('harness-done');
     }
   } catch (err) {
     // harness 失败（LLM 异常、预算耗尽、工具循环错误），落入降级链

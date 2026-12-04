@@ -75,7 +75,7 @@ export class OpenAICompatibleAdapter implements LLMAdapter {
   // （query / health / compile 各自 new adapter，但共用同一个闸；null 表示禁用，保持历史行为）。
   private readonly rateLimiter: RateLimiter | null;
 
-  constructor(private config: LLMConfig, rateLimiter?: RateLimiter | null) {
+  constructor(private readonly config: LLMConfig, rateLimiter?: RateLimiter | null) {
     this.rateLimiter = rateLimiter ?? getSharedRateLimiter(this.config.rateLimit);
   }
 
@@ -99,7 +99,7 @@ export class OpenAICompatibleAdapter implements LLMAdapter {
   // 注意 external 已 abort 时重试循环不生效——用户停止语义优先于网络自愈，不应再发新请求。
   // 退避为 baseDelayMs × 2^(attempt-1) 并叠加 ±20% 抖动（与 withRetry 的指数口径一致）。
   // 请求超时不在此层重试：抛出 TimeoutError 交给 withRetry 统一决策，避免 60s × N 的成倍放大。
-  private async fetchWithRetry(
+  private async fetchWithRetry( // NOSONAR - 网络重试与速率闸/停止信号/超时三方耦合，拆分后 token 计入口径易错
     url: string,
     init: RequestInit,
     externalSignal?: AbortSignal,
@@ -208,7 +208,7 @@ export class OpenAICompatibleAdapter implements LLMAdapter {
     };
   }
 
-  async *chatStream(messages: Message[], tools?: ToolDefinition[], signal?: AbortSignal): AsyncIterable<LLMChunk> {
+  async *chatStream(messages: Message[], tools?: ToolDefinition[], signal?: AbortSignal): AsyncIterable<LLMChunk> { // NOSONAR - SSE 增量解析 + 流式 tool_calls 累积是单一协议状态机，拆分需重写缓冲/结束语义
     const body: Record<string, unknown> = {
       model: this.config.model,
       messages,
@@ -263,7 +263,7 @@ export class OpenAICompatibleAdapter implements LLMAdapter {
 
       for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        if (!trimmed?.startsWith('data:')) continue;
         const data = trimmed.slice(5).trim();
         if (data === '[DONE]') {
           // 流结束：如有累积的 tool_calls，yield 一次完整数组（delta 为空）

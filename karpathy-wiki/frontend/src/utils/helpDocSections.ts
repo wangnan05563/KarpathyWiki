@@ -44,6 +44,10 @@ const COMPILE_STAGE_CHAIN = ['read_schema', 'extract', 'generate_page', 'update_
   .map((k) => STEP_LABEL[k] ?? k)
   .join(' → ');
 
+// 帮助页头部简介：功能菜单清单与数量由 menuItems 拼接（增删菜单文档自动跟随，不再手抄「15 个」）
+const DOC_MENU_ITEMS = menuItems.filter((m) => m.key !== 'help');
+export const HELP_INTRO = `Karpathy Wiki 使用文档。除本文档自身外，覆盖 ${DOC_MENU_ITEMS.map((m) => m.label).join('、')}共 ${DOC_MENU_ITEMS.length} 个菜单，逐项说明核心功能、操作步骤、使用场景、参数配置和注意事项。`;
+
 // 缓存与日志清理（cleanup 章）：四类目标的名称/说明/后果全部来自页面卡片定义
 const CLEANUP_TARGET_CHAIN = CLEANUP_CARDS.map((c) => c.target).join('/');
 const CLEANUP_DAYS_TARGETS = CLEANUP_CARDS.filter((c) => c.showDays).map((c) => c.target).join('/');
@@ -112,7 +116,7 @@ export interface DocSection {
   sub?: boolean;
 }
 
-// ===== 15 个导航视图，本文档覆盖其全部（用户管理 / 技能管理 / 页面质量清洗 随迭代新增）=====
+// ===== 16 个导航视图，本文档覆盖除帮助文档自身外的全部（用户管理 / 技能管理 / 页面质量清洗 / 发布工作台 随迭代新增）=====
 // 章节顺序：快速开始 → 关于 → 各功能模块 → 配置类 → 维护类
 export const DOC_SECTIONS: DocSection[] = [
   {
@@ -124,7 +128,7 @@ export const DOC_SECTIONS: DocSection[] = [
       {
         type: 'feature',
         title: '核心功能',
-        content: 'Karpathy Wiki 是基于 LLM 的本地知识库问答系统。投递 Markdown / PDF / Word / URL / 纯文本等资料后，系统自动编译生成知识页面，支持基于引用的问答、知识图谱可视化、体检中心、内网穿透远程访问。左侧菜单按知识 / 生产 / 运维 / 系统四组排列。',
+        content: 'Karpathy Wiki 是基于 LLM 的本地知识库问答系统。投递 Markdown / PDF / Word / URL / 纯文本等资料后，系统自动编译生成知识页面，支持基于引用的问答、知识图谱可视化、体检中心、内网穿透远程访问，并可通过发布工作台把选中页面发布成公开只读站点。左侧菜单按知识 / 生产 / 运维 / 系统四组排列。',
       },
       {
         type: 'steps',
@@ -139,6 +143,7 @@ export const DOC_SECTIONS: DocSection[] = [
           `知识问答：进入「${menuLabel('query')}」页面，输入问题，AI 基于本地知识库回答并引用相关页面`,
           `可选 - 体检：进入「${menuLabel('health')}」页面，检测孤立页面、断链、过期内容与知识时效`,
           `可选 - 远程访问：进入「${menuLabel('tunnel')}」页面，启动 Cloudflare 隧道暴露本机服务到公网`,
+          `可选 - 发布：进入「${menuLabel('publish')}」页面，把选中的页面发布成只读的公开站点`,
           `管理员专属：进入「${(['users', 'skill', 'dataclean'] as const).map(menuLabel).join(' / ')}」维护账户、技能与知识库质量`,
         ],
       },
@@ -284,6 +289,54 @@ export const DOC_SECTIONS: DocSection[] = [
         type: 'note',
         title: '注意事项',
         content: '编译进度页面仅在编译中或编译完成后可访问；空状态会自动禁用导航。断点续传依赖 .harness/state/ 目录下的状态文件，清理后无法恢复。失败重试只重新编译失败的文件，已成功生成的页面不会重复消耗额度；重试仍走存档原件，内容指纹相同会自动去重。',
+        noteType: 'warning',
+      },
+    ],
+  },
+  {
+    id: 'publish',
+    title: menuLabel('publish'),
+    icon: 'M2.01 21L23 12 2.01 3 2 10l15 2-15 2z',
+    intro: '把选中的知识页面发布成只读的公开站点，带发布检查、人工审阅与可回滚的快照。',
+    blocks: [
+      {
+        type: 'feature',
+        title: '核心功能',
+        content: '以「发布空间」组织发布：一个空间 = 一份选页白名单 + 可见性 / 主题设置 + 审阅人 + 快照历史。左侧空间列表可新建 / 切换空间，右侧按「选页 / 发布检查 / 快照 / 设置」四个页签操作。选页页签按目录分组列出全部正式页面（含标题、摘要、字数与体积），勾选进白名单，私密页（frontmatter 标了 private）直接禁选；右侧预览面板可切换桌面 / 375px 移动端宽度。发布后站点地址为 /p/<slug>/。',
+      },
+      {
+        type: 'feature',
+        title: '发布检查与审阅',
+        content: '「发布检查」页签一键跑检查流水线：链接、密钥、隐私、AI 标记、摘要与资源体积，每项给「通过 / 警告 / 阻断」三态与修复提示，可点「打开页面修复」直达；外链探测默认关闭（开启后做 SSRF 防护探测）。审阅队列按页提交内容 hash，支持批准 / 退回 / 批量处理、审阅评论与「AI 标记确认」；严格审阅模式要求每个选中页都有与当前内容 hash 匹配的批准。提交、评论与审阅结果会写入站内审阅通知。',
+      },
+      {
+        type: 'feature',
+        title: '快照、回滚与 Git 导出',
+        content: '点「发布快照」后走服务器锁内的构建流程（冻结输入 → 渲染 → 原子封存 → 切换 current），SSE 实时推送进度百分比与阶段，失败不会产生新快照。快照只读、不可原地编辑：历史快照可一键回滚（只切换 current，不删除历史）、与当前快照做差异对比（新增 / 删除 / 内容变更按 hash 判定）、导出到 Git 分支；每次构建留 JSON 回执（耗时、页数、增量复用数，可下载），增量构建会复用未变化的渲染结果。',
+      },
+      {
+        type: 'steps',
+        title: '操作步骤',
+        // T06810（四期）：直达按钮与菜单实名同源；发布工作台无页签，view 即终点
+        action: { label: `前往：${menuLabel('publish')}`, view: 'publish' },
+        content: [
+          `点击导航栏「${menuLabel('publish')}」进入页面，点「新建」创建发布空间（名称 + slug + 可见性 + 主题）`,
+          '在「选页」页签勾选要发布的页面，点「保存选页」写入白名单',
+          '切到「发布检查」页签点「运行检查」，按提示修复阻断项；需要人工把关时在审阅队列提交并批准选中页',
+          '回到顶部点「发布快照」：有警告会先弹确认，构建进度实时显示在「快照」页签',
+          '发布完成后点「打开」或直接访问 /p/<slug>/ 查看公开站点；受限链接空间用「访问 Token」面板签发 Token 给访客',
+          '需要回退时在「快照」页签对历史快照点「回滚到此」；改可见性 / 主题后需重新发布快照才生效',
+        ],
+      },
+      {
+        type: 'scenario',
+        title: '使用场景',
+        content: '把整理好的知识页面发布成团队或公开的只读站点；受限链接 + Token 适合只给特定访客看；Git 导出适合把快照纳入版本库留档。',
+      },
+      {
+        type: 'note',
+        title: '注意事项',
+        content: '可见性三档：private 不生成可访问站点、unlisted 需要分享 Token、public 公开可读。Token 明文只显示一次，可设有效期与使用次数（0 为不限），兑换后签发短期会话 Cookie，随时可撤销。空选不会发布任何内容；删除空间后快照与审计记录仍保留在 data/publish。游客角色没有发布入口。',
         noteType: 'warning',
       },
     ],
@@ -545,7 +598,7 @@ export const DOC_SECTIONS: DocSection[] = [
       {
         type: 'note',
         title: '安全与注意',
-        content: 'Token 即权限：userToken 只读、adminToken 可写/删/编译，务必保密勿提交版本库；对外暴露请保持 authenticated:true。写类工具与 llm_query/vault_compile/tags_suggest 会消耗 LLM 配额。编译为异步流式，客户端超时应设不小于 120 秒。完整的协议说明、工具清单、curl 与客户端接入示例见 docs/mcp-interface.md。',
+        content: 'Token 即权限：userToken 只读、adminToken 可写/删/编译，务必保密勿提交版本库；对外暴露请保持 authenticated:true。写类工具与 llm_query/vault_compile/tags_suggest 会消耗 LLM 配额。编译为异步流式，客户端超时应设不小于 120 秒。完整的协议说明、工具清单、curl 与客户端接入示例见 docs/reference/mcp-interface.md。',
         noteType: 'warning'
       }
     ]
@@ -703,7 +756,7 @@ export const DOC_SECTIONS: DocSection[] = [
       {
         type: 'note',
         title: '注意事项',
-        content: '角色分三级：管理员（全部功能）、普通用户（仪表盘 + 知识浏览 / 图谱 / 问答 + 公共辅助页）、游客（当前与普通用户同权）。出厂账号若仍在使用默认口令，会在首次登录时被要求强制改密（本地调试模式除外），文档不记录默认口令本身。登录有防爆破限流：单 IP 每分钟 10 次、单用户名每分钟 5 次，超限返回 429。登录、登出、越权与用户管理操作都会追加写入审计日志；写入侧自动保留最近 1 万条（超出后最旧的记录被轮转淘汰）。管理员在「用户管理」页点「审计日志」即可查看最近 1000 条（时间 / 动作 / 账户 / IP / 结果，可按动作与账户筛选），也可以直接调 GET /api/auth/audit-log 取同样的数据。',
+        content: '角色分三级：管理员（全部功能）、普通用户（仪表盘 + 知识浏览 / 图谱 / 问答 + 发布工作台 + 公共辅助页）、游客（仪表盘 + 知识浏览 / 图谱 / 问答 + 公共辅助页，没有发布工作台入口）。出厂账号若仍在使用默认口令，会在首次登录时被要求强制改密（本地调试模式除外），文档不记录默认口令本身。登录有防爆破限流：单 IP 每分钟 10 次、单用户名每分钟 5 次，超限返回 429。登录、登出、越权与用户管理操作都会追加写入审计日志；写入侧自动保留最近 1 万条（超出后最旧的记录被轮转淘汰）。管理员在「用户管理」页点「审计日志」即可查看最近 1000 条（时间 / 动作 / 账户 / IP / 结果，可按动作与账户筛选），也可以直接调 GET /api/auth/audit-log 取同样的数据。',
         noteType: 'warning',
       },
     ],

@@ -42,6 +42,13 @@ export function getIndexDb(dataDir: string): SyncDb {
   db = new DatabaseSync(path.join(dataDir, 'wiki-index.db'));
   currentDir = dataDir;
   db.exec('PRAGMA journal_mode = WAL;');
+  // M5：busy_timeout。WAL 允许读写并行，但「写-写」仍互斥——索引同步、单页重索引、
+  // 重建索引可能在同一时刻触碰同一张表，默认 SQLITE_BUSY 会立刻抛错让检索 500。
+  // 5 秒等待窗口让短事务自然排队，属于容量调优而非语义变更。
+  db.exec('PRAGMA busy_timeout = 5000;');
+  // WAL 下 synchronous=NORMAL 是官方推荐档：断电最多丢最后一个事务，不损库；
+  // 代价比 FULL 低一个数量级（每次写入少一次 fsync），索引同步是后台高频写，收益明显。
+  db.exec('PRAGMA synchronous = NORMAL;');
   db.exec(`
     CREATE TABLE IF NOT EXISTS chunks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -208,38 +215,7 @@ export function keywordRecall(dataDir: string, query: string, limit: number): Ar
   const d = getIndexDb(dataDir);
   const terms = toSearchTerms(query);
   if (terms.length === 0) return [];
-  // 短查询（trigram 需 ≥3 字符）降级 LIKE；中文两字词（最常见的搜索粒度）走此分支
-  const useLike = terms.some((t) => t.length < 3) || /["*()]/.test(query);
-  if (useLike) {
-    // T04458：本分支与下方 FTS MATCH 分支同为 OR 语义。历史上这里是「前 3 个词 AND」——
-    // 共用取词后中文查询必然产出 2-gram（全部 <3 字符）而全落进本分支，AND 会让
-    // 「两个概念分处相邻两节」的页面整页召回不到，同一查询在索引可用/不可用时给出不同召回集。
-    // 逐词各取 limit 条再轮转合并：单条 OR + LIMIT 按 rowid 先到先得，
-    // 高频词的前 N 个 chunk 会把低频词的页面挤出候选集（test/search-shared-keywords.test.ts R10）。
-    const stmt = d.prepare(`
-      SELECT page_path, chunk_index, content, heading FROM chunks WHERE content LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' LIMIT ?
-    `);
-    const buckets = terms.map(
-      (t) => stmt.all(toLikePattern(t), limit) as Array<{ page_path: string; chunk_index: number; content: string; heading: string | null }>,
-    );
-    const merged: Array<{ page_path: string; chunk_index: number; content: string; heading: string | null }> = [];
-    const seen = new Set<string>();
-    for (let i = 0; merged.length < limit; i++) {
-      let any = false;
-      for (const bucket of buckets) {
-        const row = bucket[i];
-        if (!row) continue;
-        any = true;
-        const key = `${row.page_path}#${row.chunk_index}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(row);
-        if (merged.length >= limit) break;
-      }
-      if (!any) break; // 所有词的候选都取完了
-    }
-    return merged.map((r) => ({ pagePath: r.page_path, chunkIndex: r.chunk_index, content: r.content, heading: r.heading, score: -1 }));
-  }
+  if (usesLikeScan(terms, query)) return likeRecall(d, terms, limit);
   const match = terms.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ');
   try {
     const rows = d.prepare(`
@@ -257,6 +233,50 @@ export function keywordRecall(dataDir: string, query: string, limit: number): Ar
       .all(toLikePattern(terms[0]), limit) as Array<{ page_path: string; chunk_index: number; content: string; heading: string | null }>;
     return rows.map((r) => ({ pagePath: r.page_path, chunkIndex: r.chunk_index, content: r.content, heading: r.heading, score: -1 }));
   }
+}
+
+/** 短查询（trigram 需 ≥3 字符）或含 FTS 语法字符时降级 LIKE；中文两字词（最常见的搜索粒度）走此分支。 */
+function usesLikeScan(terms: string[], query: string): boolean {
+  return terms.some((t) => t.length < 3) || /["*()]/.test(query);
+}
+
+type LikeRow = { page_path: string; chunk_index: number; content: string; heading: string | null };
+
+/** 逐词各取 limit 条再轮转合并：单条 OR + LIMIT 按 rowid 先到先得，
+ *  高频词的前 N 个 chunk 会把低频词的页面挤出候选集（test/search-shared-keywords.test.ts R10）。 */
+function mergeLikeBuckets(buckets: LikeRow[][], limit: number): LikeRow[] {
+  const merged: LikeRow[] = [];
+  const seen = new Set<string>();
+  let i = 0;
+  while (merged.length < limit) {
+    let any = false;
+    for (const bucket of buckets) {
+      const row = bucket[i];
+      if (!row) continue;
+      any = true;
+      const key = `${row.page_path}#${row.chunk_index}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(row);
+      if (merged.length >= limit) break;
+    }
+    if (!any) break; // 所有词的候选都取完了
+    i++;
+  }
+  return merged;
+}
+
+/** LIKE 降级路：T04458 与上方 FTS MATCH 分支同为 OR 语义。
+ *  历史上这里是「前 3 个词 AND」——共用取词后中文查询必然产出 2-gram（全部 <3 字符）而全落进本分支，
+ *  AND 会让「两个概念分处相邻两节」的页面整页召回不到，同一查询在索引可用/不可用时给出不同召回集。
+ *  注：放在 keywordRecall 之后是为了让 T04068 源码守卫（只切该函数到「向量路召回」之间）能覆盖两处 LIKE。 */
+function likeRecall(d: SyncDb, terms: string[], limit: number): Array<ChunkRow & { score: number }> {
+  const stmt = d.prepare(`
+    SELECT page_path, chunk_index, content, heading FROM chunks WHERE content LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}' LIMIT ?
+  `);
+  const buckets = terms.map((t) => stmt.all(toLikePattern(t), limit) as LikeRow[]);
+  return mergeLikeBuckets(buckets, limit)
+    .map((r) => ({ pagePath: r.page_path, chunkIndex: r.chunk_index, content: r.content, heading: r.heading, score: -1 }));
 }
 
 /** 向量路召回：与查询向量做余弦相似度，top-N。无向量数据时返回空（语义路自动关闭）
@@ -518,7 +538,7 @@ function countVectorsForRecall(d: SyncDb, model: string | undefined, dim: number
 /** 稳定 top-K：相似度降序，同分保留先到者（即行序靠前者），与「全表打分 + 稳定排序」结果逐条一致。
  *  limit 未满时先收，满了才与末位比较——因此零分/负分候选在不足 K 条时照样返回（旧口径如此）。 */
 function keepTopK(top: VectorCandidate[], cand: VectorCandidate, limit: number): void {
-  if (top.length >= limit && !(cand.similarity > top[limit - 1].similarity)) return;
+  if (top.length >= limit && cand.similarity <= top[limit - 1].similarity) return;
   if (top.length >= limit) top.length = limit - 1;
   let at = top.length;
   while (at > 0 && top[at - 1].similarity < cand.similarity) at--;
@@ -528,7 +548,7 @@ function keepTopK(top: VectorCandidate[], cand: VectorCandidate, limit: number):
 /** 由向量行构建矩阵副本。长度与 dim 不符的 BLOB 视为脏数据跳过（旧实现会在建视图时抛
  *  RangeError，被 hybridSearch 的 catch 吞成「整条语义路静默关闭」——显式丢一行比丢一路好）。 */
 function buildMatrix(rows: Iterable<VectorRow>, dim: number): VectorMatrix {
-  const list = rows instanceof Array ? rows : [...rows];
+  const list = Array.isArray(rows) ? rows : [...rows];
   const count = list.length;
   const data = new Float32Array(count * dim);
   const norms = new Float64Array(count);
@@ -569,85 +589,148 @@ function buildMatrix(rows: Iterable<VectorRow>, dim: number): VectorMatrix {
  *  而保留行彼此次序不变——「保留段原序 + 新行按 rowid 排在尾部」正是全表扫描的次序，
  *  同分并列名次（keepTopK 的先到先得）因而也与重建路径完全相同。
  *  这份性质还让增量幂等：中途新建的矩阵已含新行，再摘再贴结果不变。 */
-function reshapeMatrix(m: VectorMatrix, droppedPages: Set<string>, adds: PendingVecRow[], dropped: number, blockMode: boolean): VectorMatrix {
-  const dim = m.dim;
-  const allocated = m.count + adds.length;
-  const data = new Float32Array(allocated * dim);
-  const norms = new Float64Array(allocated);
-  const pagePaths: string[] = new Array(allocated);
-  const chunkIndexes = new Int32Array(allocated);
-  let filled = 0;
-  if (dropped === 0) {
-    // 补算期的主流形态（纯新增）：整块搬运旧矩阵，不逐个比较页面名
-    data.set(m.data, 0);
-    norms.set(m.norms, 0);
-    for (let i = 0; i < m.count; i++) {
-      pagePaths[i] = m.pagePaths[i];
-      chunkIndexes[i] = m.chunkIndexes[i];
-    }
-    filled = m.count;
-  } else if (blockMode) {
-    // T04474 块级失效：按 rowid 区间（数组位置区间）把旧矩阵切成块。
-    // 干净块（不含待同步页）整块 memcpy 保留——「保留块不动」；脏块逐行摘掉旧 rowid 区间的行。
-    // 块内行序、块间次序都不变，新行仍在尾部按 rowid 追加，故与全表重扫逐条一致。
-    for (let base = 0; base < m.count; base += VEC_BLOCK_ROWS) {
-      const end = Math.min(base + VEC_BLOCK_ROWS, m.count);
-      let dirty = false;
-      for (let i = base; i < end; i++) {
-        if (droppedPages.has(m.pagePaths[i])) { dirty = true; break; }
-      }
-      if (!dirty) {
-        data.set(m.data.subarray(base * dim, end * dim), filled * dim);
-        norms.set(m.norms.subarray(base, end), filled);
-        for (let i = base; i < end; i++) {
-          pagePaths[filled] = m.pagePaths[i];
-          chunkIndexes[filled] = m.chunkIndexes[i];
-          filled++;
-        }
-      } else {
-        for (let i = base; i < end; i++) {
-          if (droppedPages.has(m.pagePaths[i])) continue;
-          data.set(m.data.subarray(i * dim, (i + 1) * dim), filled * dim);
-          norms[filled] = m.norms[i];
-          pagePaths[filled] = m.pagePaths[i];
-          chunkIndexes[filled] = m.chunkIndexes[i];
-          filled++;
-        }
-      }
-    }
-  } else {
-    for (let i = 0; i < m.count; i++) {
-      if (droppedPages.has(m.pagePaths[i])) continue;
-      data.set(m.data.subarray(i * dim, (i + 1) * dim), filled * dim);
-      norms[filled] = m.norms[i];
-      pagePaths[filled] = m.pagePaths[i];
-      chunkIndexes[filled] = m.chunkIndexes[i];
-      filled++;
-    }
+/** reshapeMatrix 的输出缓冲：按最大容量（旧行 + 新增行）一次分配，最后按 filled 截断。 */
+interface MatrixBuffers {
+  data: Float32Array;
+  norms: Float64Array;
+  pagePaths: string[];
+  chunkIndexes: Int32Array;
+}
+
+function allocMatrixBuffers(capacity: number, dim: number): MatrixBuffers {
+  return {
+    data: new Float32Array(capacity * dim),
+    norms: new Float64Array(capacity),
+    pagePaths: new Array<string>(capacity),
+    chunkIndexes: new Int32Array(capacity),
+  };
+}
+
+/** 纯新增形态（dropped === 0）：整块搬运旧矩阵，不逐个比较页面名。 */
+function copyMatrixWhole(m: VectorMatrix, out: MatrixBuffers): number {
+  out.data.set(m.data, 0);
+  out.norms.set(m.norms, 0);
+  for (let i = 0; i < m.count; i++) {
+    out.pagePaths[i] = m.pagePaths[i];
+    out.chunkIndexes[i] = m.chunkIndexes[i];
   }
+  return m.count;
+}
+
+/** 块内是否存在待同步页（这类页的 chunk 要重建，整块不能整体拷贝） */
+function blockIsDirty(m: VectorMatrix, droppedPages: Set<string>, base: number, end: number): boolean {
+  for (let i = base; i < end; i++) {
+    if (droppedPages.has(m.pagePaths[i])) return true;
+  }
+  return false;
+}
+
+/** 干净块：整段 memcpy 向量与范数，元数据逐行顺序搬运 */
+function copyCleanBlock(m: VectorMatrix, out: MatrixBuffers, base: number, end: number, filled: number): number {
+  const dim = m.dim;
+  out.data.set(m.data.subarray(base * dim, end * dim), filled * dim);
+  out.norms.set(m.norms.subarray(base, end), filled);
+  for (let i = base; i < end; i++) {
+    out.pagePaths[filled] = m.pagePaths[i];
+    out.chunkIndexes[filled] = m.chunkIndexes[i];
+    filled++;
+  }
+  return filled;
+}
+
+/** 脏块：逐行摘掉待重建的行（行序不变，新行仍在尾部按 rowid 追加） */
+function copyDirtyBlock(
+  m: VectorMatrix,
+  droppedPages: Set<string>,
+  out: MatrixBuffers,
+  base: number,
+  end: number,
+  filled: number,
+): number {
+  const dim = m.dim;
+  for (let i = base; i < end; i++) {
+    if (droppedPages.has(m.pagePaths[i])) continue;
+    out.data.set(m.data.subarray(i * dim, (i + 1) * dim), filled * dim);
+    out.norms[filled] = m.norms[i];
+    out.pagePaths[filled] = m.pagePaths[i];
+    out.chunkIndexes[filled] = m.chunkIndexes[i];
+    filled++;
+  }
+  return filled;
+}
+
+/** T04474 块级失效：按 rowid 区间（数组位置区间）把旧矩阵切成块。
+ *  干净块（不含待同步页）整块 memcpy 保留；脏块逐行摘掉旧 rowid 区间的行。
+ *  块内行序、块间次序都不变，新行仍在尾部按 rowid 追加，故与全表重扫逐条一致。 */
+function copyMatrixByBlocks(m: VectorMatrix, droppedPages: Set<string>, out: MatrixBuffers): number {
+  let filled = 0;
+  for (let base = 0; base < m.count; base += VEC_BLOCK_ROWS) {
+    const end = Math.min(base + VEC_BLOCK_ROWS, m.count);
+    filled = blockIsDirty(m, droppedPages, base, end)
+      ? copyDirtyBlock(m, droppedPages, out, base, end, filled)
+      : copyCleanBlock(m, out, base, end, filled);
+  }
+  return filled;
+}
+
+/** 逐行摘除形态：无块级定位信息时按行过滤，保留行序不变。 */
+function copyMatrixRowwise(m: VectorMatrix, droppedPages: Set<string>, out: MatrixBuffers): number {
+  const dim = m.dim;
+  let filled = 0;
+  for (let i = 0; i < m.count; i++) {
+    if (droppedPages.has(m.pagePaths[i])) continue;
+    out.data.set(m.data.subarray(i * dim, (i + 1) * dim), filled * dim);
+    out.norms[filled] = m.norms[i];
+    out.pagePaths[filled] = m.pagePaths[i];
+    out.chunkIndexes[filled] = m.chunkIndexes[i];
+    filled++;
+  }
+  return filled;
+}
+
+/** 把待同步页面现存的行追加到尾部；脏 BLOB 与 buildMatrix 同口径只丢这一行。 */
+function appendPendingAdds(adds: PendingVecRow[], dim: number, out: MatrixBuffers, start: number): number {
+  let filled = start;
   for (const r of adds) {
-    if (r.vec.byteLength < dim * 4) continue; // 脏 BLOB：与 buildMatrix 同口径只丢这一行
+    if (r.vec.byteLength < dim * 4) continue;
+    // Buffer 可能来自共享内存池（byteOffset 非 4 对齐），此时先复制再建视图
     const buf = r.vec.byteOffset % 4 === 0 ? r.vec : Buffer.from(r.vec);
     const src = new Float32Array(buf.buffer, buf.byteOffset, dim);
     const off = filled * dim;
     let sq = 0;
     for (let k = 0; k < dim; k++) {
       const v = src[k];
-      data[off + k] = v;
+      out.data[off + k] = v;
       sq += v * v;
     }
-    norms[filled] = Math.sqrt(sq);
-    pagePaths[filled] = r.page_path;
-    chunkIndexes[filled] = r.chunk_index;
+    out.norms[filled] = Math.sqrt(sq);
+    out.pagePaths[filled] = r.page_path;
+    out.chunkIndexes[filled] = r.chunk_index;
     filled++;
   }
+  return filled;
+}
+
+function reshapeMatrix(m: VectorMatrix, droppedPages: Set<string>, adds: PendingVecRow[], dropped: number, blockMode: boolean): VectorMatrix {
+  const dim = m.dim;
+  const allocated = m.count + adds.length;
+  const out = allocMatrixBuffers(allocated, dim);
+  let filled: number;
+  if (dropped === 0) {
+    filled = copyMatrixWhole(m, out);
+  } else if (blockMode) {
+    filled = copyMatrixByBlocks(m, droppedPages, out);
+  } else {
+    filled = copyMatrixRowwise(m, droppedPages, out);
+  }
+  filled = appendPendingAdds(adds, dim, out, filled);
   return {
     dim,
     count: filled,
-    data: filled === allocated ? data : data.subarray(0, filled * dim),
-    norms: filled === allocated ? norms : norms.subarray(0, filled),
-    pagePaths: pagePaths.slice(0, filled),
-    chunkIndexes: filled === allocated ? chunkIndexes : chunkIndexes.subarray(0, filled),
+    data: filled === allocated ? out.data : out.data.subarray(0, filled * dim),
+    norms: filled === allocated ? out.norms : out.norms.subarray(0, filled),
+    pagePaths: out.pagePaths.slice(0, filled),
+    chunkIndexes: filled === allocated ? out.chunkIndexes : out.chunkIndexes.subarray(0, filled),
     bytes: filled * bytesPerVector(dim),
   };
 }

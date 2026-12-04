@@ -49,8 +49,17 @@ export interface SSESenderOptions {
   // 心跳间隔（ms）。0/缺省表示不发心跳（保持既有行为）。
   // T03438：编译链路单次 LLM 调用可能数分钟无事件，中间代理会按空闲超时切断连接，
   // 客户端拿到「干净结束」却没有任何终止事件，于是进度页永久停在当前计数。
+  // 已接线：query / compile 等长连接路由显式传 15s（短请求路由无需心跳）。
   heartbeatMs?: number;
 }
+
+// M5：SSE 连接上限。每条流都要占据一个 socket + 一个未结束的 Promise 链，
+// 无上限时前端异常（页面崩溃、网络中断未触发 close）会慢慢耗尽内存与句柄。
+// 默认 200 足够个人/小团队；可用 WIKI_SSE_MAX 覆盖。
+const SSE_MAX_ACTIVE = (() => {
+  const raw = Number(process.env.WIKI_SSE_MAX);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 200;
+})();
 
 // SSE 安全写入工厂：返回 send 函数与 aborted 检查器
 // 为什么需要：客户端 abort 后 reply.raw 被销毁，继续 write/end 会抛 ERR_STREAM_DESTROYED，
@@ -63,6 +72,15 @@ export function createSSESender(
   request: FastifyRequest,
   options: SSESenderOptions = {},
 ) {
+  // 超出连接上限：直接结束响应并返回「已中止」的 sender。
+  // 为什么不在路由层拦：SSE 路由有 13 处，逐处加检查必然漏；这里是与所有路由的交汇点。
+  // 为什么只 end 不返回 429：调用方已写过 200 响应头（setupSSE），此时改状态码会抛错；
+  //   客户端看到流立即关闭后会自己重试，效果等价于「拒绝」。
+  if (activeStreamClosers.size >= SSE_MAX_ACTIVE) {
+    reply.log.warn({ active: activeStreamClosers.size, limit: SSE_MAX_ACTIVE }, 'SSE 连接数达到上限，拒绝新流');
+    try { reply.raw.end(); } catch { /* 流已销毁 */ }
+    return { send: (_event: string, _data: unknown) => false, isAborted: () => true, safeEnd: () => { /* 已结束 */ } };
+  }
   let aborted = false;
   let heartbeatTimer: NodeJS.Timeout | null = null;
   const stopHeartbeat = (): void => {
