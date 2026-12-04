@@ -136,7 +136,7 @@ Karpathy Wiki 把「资料入库」做成一条四步闭环：投递资料 → A
 
 ### 8. 开放集成与安全：既开放，又可控
 
-- **开放**：MCP 接口把知识库能力暴露给外部 Agent，便于接入企业已有的自动化流程（见 [MCP 接口说明](karpathy-wiki/docs/mcp-interface.md)）。
+- **开放**：MCP 接口把知识库能力暴露给外部 Agent，便于接入企业已有的自动化流程（见 [MCP 接口说明](docs/reference/mcp-interface.md)）。
 - **远程**：Tailscale Funnel 一键公网访问，页面内提供前置条件自检，失败原因直接可见。
 - **可控**：登录 / 注册 / 用户管理与 RBAC 权限分级，生产环境首次登录强制改密；`localOnly` 为本地调试模式（默认口令提示可见、不强制改密）。
 - **合规**：模型走 OpenAI 兼容接口，Key 由使用者自持；数据不离开自有 Vault。
@@ -313,7 +313,7 @@ cd ../wiki-harness && pnpm test           # Agent 引擎（node --test）
 <img src="karpathy-wiki/assets/screenshots/ingest.png" alt="投递页：多入口上传、批量投递与已投递原件列表" width="720">
 ```
 
-截图取自构建产物的真实界面（含真实的 SSE 编译流与问答流、路由与权限渲染），接口由本地 mock 提供，库内容为「咖啡冲煮」演示资料：不含真实业务资料、密钥、账号或个人信息。产品介绍 Word 文档（[市场推广版](karpathy-wiki/docs/product/产品介绍-Karpathy-Wiki.docx)）内嵌同一批图片。
+截图取自构建产物的真实界面（含真实的 SSE 编译流与问答流、路由与权限渲染），接口由本地 mock 提供，库内容为「咖啡冲煮」演示资料：不含真实业务资料、密钥、账号或个人信息。产品介绍 Word 文档（[市场推广版](docs/assets/product/karpathy-wiki-product-intro.docx)）内嵌同一批图片。
 
 换图时保持同名文件与同尺寸比例即可，无需改动正文；提交前请再次确认画面里没有真实业务资料、密钥或个人信息。
 
@@ -328,18 +328,18 @@ cd ../wiki-harness && pnpm test           # Agent 引擎（node --test）
 | BYOK | Bring Your Own Key：模型 Key 由使用者自行提供与保管。 |
 | MCP | Model Context Protocol：把知识库能力以标准接口暴露给外部 Agent。 |
 
-> 更完整的口径见[术语表](karpathy-wiki/docs/术语表.md)。
+> 更完整的口径见[术语表](docs/glossary.md)。
 
 ## 文档
 
 - [子工程 README（应用视角详解）](karpathy-wiki/README.md)
-- [产品介绍 Word 文档（市场推广版）](karpathy-wiki/docs/product/产品介绍-Karpathy-Wiki.docx)
-- [快速上手指南](karpathy-wiki/docs/GETTING_STARTED.md)
-- [交付文档（架构与模块清单）](karpathy-wiki/docs/DELIVERY.md)
-- [MCP 接口说明](karpathy-wiki/docs/mcp-interface.md)
-- [媒体服务配置](karpathy-wiki/docs/media-config.md)
-- [数据清洗 SRS](karpathy-wiki/docs/data-cleaning-SRS.md) / [HLD](karpathy-wiki/docs/data-cleaning-HLD.md)
-- [术语表](karpathy-wiki/docs/术语表.md)
+- [产品介绍 Word 文档（市场推广版）](docs/assets/product/karpathy-wiki-product-intro.docx)
+- [快速上手指南](docs/getting-started.md)
+- [交付文档（架构与模块清单）](docs/evidence/delivery/karpathy-wiki-delivery-v2.md)
+- [MCP 接口说明](docs/reference/mcp-interface.md)
+- [媒体服务配置](docs/guides/media-generation-config.md)
+- [数据清洗 SRS](docs/requirements/data-cleaning-srs.md) / [HLD](docs/design/data-cleaning-hld.md)
+- [术语表](docs/glossary.md)
 
 ## 贡献指南
 

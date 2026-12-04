@@ -147,7 +147,6 @@ karpathy-wiki/
 ├── api/            # 后端：Fastify 路由、compile/query 工作流、Vault 服务
 ├── frontend/       # 前端：Vue 3 + Element Plus + Pinia + vis-network
 ├── scripts/        # 安装/启动/打包/部署脚本（含 deploy-linux）
-├── docs/           # 设计文档、SRS、测试报告
 └── package.json    # pnpm workspace 根配置
 ```
 
@@ -155,10 +154,10 @@ karpathy-wiki/
 
 ## 文档
 
-- [快速上手指南](docs/GETTING_STARTED.md)
-- [交付文档（架构与模块清单）](docs/DELIVERY.md)
-- [数据清洗 SRS](docs/data-cleaning-SRS.md) / [HLD](docs/data-cleaning-HLD.md)
-- [MCP 接口说明](docs/mcp-interface.md)
+- [快速上手指南](../docs/getting-started.md)
+- [V2 交付档案](../docs/evidence/delivery/karpathy-wiki-delivery-v2.md)
+- [数据清洗 SRS](../docs/requirements/data-cleaning-srs.md) / [HLD](../docs/design/data-cleaning-hld.md)
+- [MCP 接口说明](../docs/reference/mcp-interface.md)
 
 ## 贡献指南
 
@@ -170,6 +169,10 @@ karpathy-wiki/
 4. 如涉及 UI 改动，请附上前后端 typecheck 与构建结果。
 
 > 项目仍处于早期快速迭代阶段，核心接口与配置 schema 可能随版本调整，建议在较大改动前先开 Issue 讨论。
+
+## 许可证
+
+本项目基于 [MIT License](../LICENSE) 开源发布。
 
 ## 致谢
 

@@ -1,0 +1,52 @@
+{
+  "_about": "术语禁用别名清单（可执行部分）。人是读 docs/glossary.md，机器读这份 JSON——两侧守护用例（frontend/test/terminology-single-source.test.ts 与 api/test/terminology-bans.test.ts）都从这里取清单，杜绝前后端各抄一份导致分叉。",
+  "_source": "docs/glossary.md（§2-§6 分组）；来源任务 T02475，扩到后端 T02705",
+  "_rules": {
+    "扫描口径": "逐行匹配整行原文；以 //、/*、*、<!-- 开头的整行豁免（修复说明必须能点名旧词）",
+    "新增禁用词流程": "先改 docs/glossary.md 的对应分组，再在这里加一条 term/why，两侧用例即刻生效",
+    "豁免": "exempt 的键只能是扫描侧（frontend / api），值分两级，路径相对各自 src、正斜杠：files=整文件豁免 [{file,reason}]，lines=行级豁免 [{file,contains,reason}]。两级 reason 必填；lines.contains 必须在目标文件里唯一命中一行且该行确实含该禁用词，否则守护用例报错。",
+    "豁免粒度选择": "默认用 lines（行级）——整文件放行会让该文件其余用户可见文案一起失去守护（T02790）。只有确实整篇都是外部语境的文档型文件才允许 files，并在 reason 里写清为什么。"
+  },
+  "bans": [
+    { "term": "知识库文档", "why": "知识库产物是「页面」（§2）" },
+    { "term": "正式文档", "why": "发布后是「正式页面」（§2）" },
+    { "term": "冗余文档", "why": "同上，页面质量清洗的对象是「页面」（§2）" },
+    { "term": "重复文档", "why": "同上" },
+    { "term": "代表文档", "why": "同上" },
+    { "term": "文档集合", "why": "同上" },
+    {
+      "term": "笔记",
+      "why": "「笔记」只允许出现在外部语境（Obsidian 笔记 / 记事本）",
+      "exempt": {
+        "frontend": {
+          "files": [],
+          "lines": [
+            {
+              "file": "utils/helpDocSections.ts",
+              "contains": "将外部资料（Obsidian 笔记、网页文章、技术文档）导入知识库",
+              "reason": "术语表 §2 外部语境：帮助页「使用场景」如实指外部真实对象 Obsidian 笔记，不是把知识库页面叫笔记（T02790 从整文件豁免收窄为行级；T02784 文档数据迁至 helpDocSections.ts，豁免随迁）"
+            }
+          ]
+        },
+        "api": { "files": [], "lines": [] }
+      }
+    },
+    { "term": ">URI<", "why": "一律 URL（§5）" },
+    { "term": "SEARCHING...", "why": "加载态用中文（§6）" },
+    { "term": "LOADING...", "why": "加载态用中文（§6）" },
+    { "term": "ALL CLEAR", "why": "体检总态用中文（§6）" },
+    { "term": "NEEDS ATTENTION", "why": "体检总态用中文（§6）" },
+    { "term": ">CHANGED<", "why": "未保存标记用中文（§6）" },
+    { "term": "共享AI", "why": "tab 实名是「共享 AI」，带空格（§4）" },
+    { "term": "生图视频服务", "why": "该 tab 不存在，个人密钥在「AI 服务」（§3/§4）" },
+    { "term": "提取要点", "why": "编译阶段动词锁定「抽取」（§5）" },
+    { "term": "产出页面", "why": "阶段名是「生成页面」（§5）" },
+    { "term": "抽取内容", "why": "阶段名是「抽取要点」（§5）" },
+    { "term": "资料投递", "why": "菜单实名是「投递资料」（§3）" },
+    { "term": "知识库体检", "why": "功能名是「体检中心」（§3）" },
+    { "term": "执行体检", "why": "按钮实名是「重新体检」（§3）" },
+    { "term": "健康体检", "why": "功能名是「体检中心」（§3）" },
+    { "term": "「配置 →", "why": "提示语路径必须是「配置中心 → <tab 实名>」（§3）" },
+    { "term": "猜猜你想问", "why": "追问引导全站统一「你可能想问：」（§6）" }
+  ]
+}
