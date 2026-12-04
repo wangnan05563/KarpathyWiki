@@ -25,6 +25,9 @@ release/
 wiki-harness/dist
 # TypeScript 增量编译信息
 *.tsbuildinfo
+# Vite / Vitest 配置加载时生成的 timestamp 中间文件（任意层级）
+*.config.ts.timestamp-*.mjs
+*.config.mjs.timestamp-*.mjs
 
 # ---------- 缓存与增量产物 ----------
 .cache/
@@ -63,6 +66,9 @@ sonar-scan-*.log
 # sonar-scanner / tsc 控制台输出去次重定向留存（历史误入库，见本次清理）
 **/sonar-scan-output*.txt
 **/tsc-out.txt
+# SonarQube 本地扫描过程日志与一次性执行脚本；报告正文和 JSON 明细保留为证据
+**/sonar-reports/**/*.log
+**/sonar-reports/**/run-*.ps1
 
 # ---------- 日志与临时文件 ----------
 *.log
@@ -81,6 +87,8 @@ logs/
 temp_*.ps1
 tmp_*.ps1
 _debug_*.py
+# 工具原子写/异常退出留下的零字节临时占位文件（任意层级）
+_tmp_*
 # API 跑批/探针批次脚本（api-r7.cmd 等，本地一次性调试入口）
 /api-r*.cmd
 # 根目录调试截图
@@ -91,6 +99,8 @@ _stale_js_quarantine/
 .shadow_js_trash/
 _shadow_js_trash_bak/
 _deploy_temp_quarantine/
+# workspace-cleanup 隔离区（保留恢复窗口，不入库）
+/.cleanup-quarantine/
 # 根目录调试/探针残留归档（2026-08-16 清理，非源码，可逆）
 tooling/_archive_root_debug/
 # TOC 校验调试截图（tooling/scripts/wiki-toc-verify.cjs 的输出，非源码）
@@ -98,6 +108,9 @@ tooling/scripts/wiki-toc-verify-*.png
 # 压测结果产物（JMeter 输出 jtl/csv/html，体积大且可重建，不入仓）
 # 用 **/ 覆盖任意深度：历史上进过 tooling/perf-tests/results/ 与根级 perf-tests/results/ 两处
 **/perf-tests/results/
+# 按批次落盘的完整压测运行目录：含 JMX/JTL、执行脚本、场景口令与 HTML 报告，
+# 均为一次性运行产物，且可能含本地测试口令；整体不入库，可复用脚本留在父目录维护
+**/perf-tests/full-*/
 
 # ---------- 运行时状态 ----------
 # 根目录 data/：与 karpathy-wiki/data 同源的本地运行数据，含 users.json、SQLite 索引

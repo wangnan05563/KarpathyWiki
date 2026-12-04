@@ -19,9 +19,10 @@ api/config.json
 api/public/
 # 本机构建/调试临时目录
 .tmp-*
-# vite 构建/配置临时生成的 timestamp 中间文件
-*.config.mjs.timestamp-*.mjs
-*.config.ts.timestamp-*.mjs
+# pnpm workspace 的唯一锁文件是根 pnpm-lock.yaml；子包目录内单独 pnpm install
+# 误生成的 lockfile 不参与构建，不入库（否则同一依赖树出现三份锁文件漂移）
+api/pnpm-lock.yaml
+frontend/pnpm-lock.yaml
 
 # ---------- TypeScript / vue-tsc 编译产物 ----------
 # vue-tsc 生成的虚拟代码文件，不应提交或扫描
