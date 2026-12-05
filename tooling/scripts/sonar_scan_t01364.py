@@ -38,7 +38,7 @@ def api(path, params=None):
 
 
 def node_path():
-    for c in (r"D:\tools\nodejs24\node.exe", shutil_which("node")):
+    for c in (r"D:\UserData\Data_node\nodejs24\node.exe", shutil_which("node")):
         if c and os.path.exists(c):
             return c
     return None
