@@ -18,9 +18,9 @@ const PFX = path.join(ROOT, 'tooling/perf-tests');
 const RESULTS = path.join(PFX, 'results');
 const VAULT = path.join(ROOT, 'karpathy-wiki/data/vault');
 const NODE = 'C:/Users/hspcadmin/.workbuddy/binaries/node/versions/22.22.2/node.exe';
-const JM = 'D:/code/Jmeter/apache-jmeter-5.6.3/bin/jmeter.bat';
+const JM = 'D:/tools/Jmeter/apache-jmeter-5.6.3/bin/jmeter.bat';
 const TSX = path.join(API, 'node_modules/tsx/dist/cli.mjs');
-const JAVA_HOME = 'D:/code/Java/zulu17.52.17-ca-jdk17.0.12-win_x64';
+const JAVA_HOME = 'D:/tools/Java/zulu17.52.17-ca-jdk17.0.12-win_x64';
 
 const LOG = fs.createWriteStream(path.join(RESULTS, '_matrix_v2.log'), { flags: 'w' });
 function log(...a) {

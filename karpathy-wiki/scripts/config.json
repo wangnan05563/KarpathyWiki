@@ -58,9 +58,9 @@
   },
   "tools": {
     "node": {
-      "exe_path": "D:\\code\\nodejs24\\node.exe",
+      "exe_path": "D:\\tools\\nodejs24\\node.exe",
       "search_paths": [
-        "D:\\code\\nodejs24\\node.exe",
+        "D:\\tools\\nodejs24\\node.exe",
         "C:\\Program Files\\nodejs\\node.exe",
         "C:\\Program Files (x86)\\nodejs\\node.exe"
       ],

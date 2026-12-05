@@ -9,7 +9,7 @@ import json, os, re, subprocess, sys, time, urllib.request, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WIKI = os.path.join(ROOT, "karpathy-wiki")
-SCANNER = r"D:\code\sonar\sonar-scanner-8.0.1.6346-windows-x64\bin\sonar-scanner.bat"
+SCANNER = r"D:\tools\sonar\sonar-scanner-8.0.1.6346-windows-x64\bin\sonar-scanner.bat"
 BASE = os.environ.get("SONAR_HOST", "http://localhost:9000")
 
 MODULES = {
@@ -38,7 +38,7 @@ def api(path, params=None):
 
 
 def node_path():
-    for c in (r"D:\code\nodejs24\node.exe", shutil_which("node")):
+    for c in (r"D:\tools\nodejs24\node.exe", shutil_which("node")):
         if c and os.path.exists(c):
             return c
     return None

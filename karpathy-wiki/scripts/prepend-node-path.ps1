@@ -5,7 +5,7 @@
 #       改为输出路径让 .bat 自行 set PATH=... 才能生效
 #
 # 调用方：build-web.bat 等 .bat 脚本
-# 输出：单行 node.exe 所在目录的完整路径（如 D:\code\nodejs24）
+# 输出：单行 node.exe 所在目录的完整路径（如 D:\tools\nodejs24）
 #       若解析失败则输出空行，调用方可通过 errorlevel 判断
 
 $ErrorActionPreference = "Stop"
