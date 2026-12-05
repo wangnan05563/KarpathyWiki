@@ -1,6 +1,9 @@
 packages:
   - 'frontend'
   - 'api'
+# pnpm 11 只从 pnpm-workspace.yaml 读取 storeDir（.npmrc 里的 store-dir 会被忽略）。
+# 仓库级 .gitignore 已忽略 .pnpm-store/。
+storeDir: .pnpm-store
 allowBuilds:
   esbuild: true
   vue-demi: false
