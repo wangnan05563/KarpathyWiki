@@ -30,6 +30,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 导致 {app}\node_modules\node_modules、{app}\public\public 双重嵌套，运行时 require 找不到 pdf-parse。
 ; 加 "\*" 后以通配符匹配目录内容并用 recursesubdirs 平铺，保持与构建产物一致的目录结构。
 Source: "..\release\app\karpathy-wiki\karpathy-wiki.exe"; DestDir: "{app}"; Flags: ignoreversion
+; T08596：桌面托盘宿主（winexe，无控制台）——快捷方式与安装后启动都指向它
+Source: "..\release\app\karpathy-wiki\KarpathyWikiTray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\app\karpathy-wiki\public\*"; DestDir: "{app}\public"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\release\app\karpathy-wiki\prompts\*"; DestDir: "{app}\prompts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\release\app\karpathy-wiki\node_modules\*"; DestDir: "{app}\node_modules"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -45,7 +47,7 @@ Source: "assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; 改为由应用在首次运行时自动创建到 %LOCALAPPDATA%\KarpathyWiki（见 api/src/utils/runtime.ts），
 ; 普通用户可写、不受卸载影响、多用户互不干扰。AI 服务设置持久化于该目录的 config.json。
 [Icons]
-Name: "{group}\Karpathy-Wiki"; Filename: "{app}\karpathy-wiki.exe"; IconFilename: "{app}\app.ico"; IconIndex: 0
-Name: "{commondesktop}\Karpathy-Wiki"; Filename: "{app}\karpathy-wiki.exe"; Tasks: desktopicon; IconFilename: "{app}\app.ico"; IconIndex: 0
+Name: "{group}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; IconFilename: "{app}\app.ico"; IconIndex: 0
+Name: "{commondesktop}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; Tasks: desktopicon; IconFilename: "{app}\app.ico"; IconIndex: 0
 [Run]
-Filename: "{app}\karpathy-wiki.exe"; Description: "启动 Karpathy-Wiki"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\KarpathyWikiTray.exe"; Description: "启动 Karpathy-Wiki"; Flags: nowait postinstall skipifsilent

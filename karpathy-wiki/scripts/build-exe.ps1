@@ -257,8 +257,15 @@ if (Test-Path (Join-Path $harnessPath "package.json")) {
     Write-Step "安装 @wiki/harness 到本地..."
     # 2026-11-16：file: 会把 wiki-harness 打包复制到 .pnpm，复制过程不跟随 dist junction，
     # 导致 api tsc 找不到 @wiki/harness 的 dist/index.d.ts；改用 link: 直接软链源码目录。
-    & $pkgCmd add "link:$harnessPath" -w
-    if ($LASTEXITCODE -ne 0) { throw "@wiki/harness 安装失败" }
+    # T08596：已存在链接时直接复用，避免在 pnpm store 迁移过的机器上因
+    # ERR_PNPM_UNEXPECTED_STORE 把打包整体卡死（store 位置属于环境配置，不该由构建脚本改写）。
+    $harnessLink = Join-Path $repoRoot "node_modules\@wiki\harness"
+    if (Test-Path $harnessLink) {
+        Write-Ok "@wiki/harness 已链接，跳过重复安装"
+    } else {
+        & $pkgCmd add "link:$harnessPath" -w
+        if ($LASTEXITCODE -ne 0) { throw "@wiki/harness 安装失败" }
+    }
     # pnpm 在 Windows 上可能写出多一级 `..` 的相对软链；强制重建为绝对 junction，
     # 保证 api tsc 能从 wiki-harness/dist -> release/harness 解析类型声明。
     & $NodeExe (Join-Path $PSScriptRoot "link-harness.mjs")
@@ -530,8 +537,53 @@ public class IconInjector {
     Write-Warn "assets\app.ico 不存在，跳过 exe 图标注入"
 }
 
-# ============== 6. 复制外置资源 ==============
+# ============== 6b. 编译桌面托盘宿主（T08596）==============
+# 为什么需要：SEA 产物是控制台子系统，双击会带出 CMD 黑窗；Node 侧也没有原生托盘 API。
+# 用系统自带的 .NET Framework csc 编译一个 winexe 托盘宿主：
+#   - CreateNoWindow + 重定向 stdout/stderr 拉起服务端，发布版不再出现控制台；
+#   - 右键菜单「打开/打开日志目录/退出」，双击图标打开主界面；
+#   - 退出时按 exe 路径回收服务进程树（含服务端受控重启拉起的副本）。
+# 不引入 Electron/Tauri 或第三方运行时：Windows 10/11 自带 .NET Framework 4.x。
+Write-Host "`n[6b] 编译桌面托盘宿主..." -ForegroundColor Yellow
+$traySource = Join-Path $repoRoot "desktop\KarpathyWikiTray\Program.cs"
+$trayExe = Join-Path $pkgOutputDir "KarpathyWikiTray.exe"
+$cscCandidates = @(
+    (Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
+    (Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe")
+)
+$csc = $cscCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not (Test-Path $traySource)) {
+    throw "托盘宿主源码不存在：$traySource"
+}
+if (-not $csc) {
+    throw "未找到 .NET Framework csc.exe（需要 Windows 自带的 .NET Framework 4.x）"
+}
+$trayIconArg = ""
+if (Test-Path $appIco) { $trayIconArg = "/win32icon:$appIco" }
+$trayArgs = @(
+    "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+", "/codepage:65001",
+    "/out:$trayExe",
+    "/r:System.dll", "/r:System.Drawing.dll", "/r:System.Windows.Forms.dll",
+    $traySource
+)
+if ($trayIconArg) { $trayArgs = @($trayArgs[0..4]) + $trayIconArg + @($trayArgs[5..($trayArgs.Count - 1)]) }
+& $csc @trayArgs
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $trayExe)) {
+    throw "托盘宿主编译失败"
+}
+Write-Ok "托盘宿主生成完成：$trayExe"
+
+# ============== 7. 复制外置资源 ==============
 Write-Host "`n[7/8] 复制外置资源..." -ForegroundColor Yellow
+
+# 6.0 托盘图标（KarpathyWikiTray.exe 从同目录 app.ico 读取，缺失时回落系统图标）
+Write-Host "  [6.0] 复制托盘图标..."
+if (Test-Path $appIco) {
+    Copy-Item -Force $appIco (Join-Path $pkgOutputDir "app.ico")
+    Write-Ok "app.ico 已复制"
+} else {
+    Write-Warn "assets\app.ico 不存在，托盘将使用系统默认图标"
+}
 
 # 6.1 SPA 静态资源（前端构建产物）
 Write-Host "  [6.1] 复制 SPA 静态资源..."
@@ -773,6 +825,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 ; 导致 {app}\node_modules\node_modules、{app}\public\public 双重嵌套，运行时 require 找不到 pdf-parse。
 ; 加 "\*" 后以通配符匹配目录内容并用 recursesubdirs 平铺，保持与构建产物一致的目录结构。
 Source: "..\release\app\karpathy-wiki\karpathy-wiki.exe"; DestDir: "{app}"; Flags: ignoreversion
+; T08596：桌面托盘宿主（winexe，无控制台）——快捷方式与安装后启动都指向它
+Source: "..\release\app\karpathy-wiki\KarpathyWikiTray.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\app\karpathy-wiki\public\*"; DestDir: "{app}\public"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\release\app\karpathy-wiki\prompts\*"; DestDir: "{app}\prompts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\release\app\karpathy-wiki\node_modules\*"; DestDir: "{app}\node_modules"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -787,10 +841,10 @@ Source: "assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; 改为由应用在首次运行时自动创建到 %LOCALAPPDATA%\KarpathyWiki（见 api/src/utils/runtime.ts），
 ; 普通用户可写、不受卸载影响、多用户互不干扰。AI 服务设置持久化于该目录的 config.json。
 [Icons]
-Name: "{group}\Karpathy-Wiki"; Filename: "{app}\karpathy-wiki.exe"; IconFilename: "{app}\app.ico"; IconIndex: 0
-Name: "{commondesktop}\Karpathy-Wiki"; Filename: "{app}\karpathy-wiki.exe"; Tasks: desktopicon; IconFilename: "{app}\app.ico"; IconIndex: 0
+Name: "{group}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; IconFilename: "{app}\app.ico"; IconIndex: 0
+Name: "{commondesktop}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; Tasks: desktopicon; IconFilename: "{app}\app.ico"; IconIndex: 0
 [Run]
-Filename: "{app}\karpathy-wiki.exe"; Description: "启动 Karpathy-Wiki"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\KarpathyWikiTray.exe"; Description: "启动 Karpathy-Wiki"; Flags: nowait postinstall skipifsilent
 "@
     # Inno Setup 编译器（ISCC）需要 UTF-8 BOM 才能正确解析中文
     [System.IO.File]::WriteAllText($issFile, $issTemplate, (New-Object System.Text.UTF8Encoding($true)))

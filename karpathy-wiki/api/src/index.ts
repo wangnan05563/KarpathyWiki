@@ -151,6 +151,11 @@ function cleanupPort(port: number): void {
  */
 function openBrowser(url: string): void {
   if (!IS_PACKAGED) return;
+  // 托盘宿主以静默方式拉起本进程时应只留托盘图标，主界面由用户从托盘菜单打开（T08596）。
+  if (process.env.KW_NO_OPEN_BROWSER === '1') {
+    console.log('[启动] 静默模式：跳过自动打开浏览器，等待托盘菜单唤醒');
+    return;
+  }
   try {
     spawn('cmd', ['/c', 'start', '', url], { stdio: 'ignore', windowsHide: true });
     console.log(`[启动] 已打开浏览器：${url}`);
