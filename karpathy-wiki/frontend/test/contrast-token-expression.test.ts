@@ -431,9 +431,11 @@ describe('T04529 · A 普查归宿锁', () => {
   //   消费点（chip 描边/悬停文字/计数底色、摘要空态渐变与描边），全部复用既有族，FAMILIES 与 gap 族未变。
   // 发布工作台新增 6 个既有主题已声明的 token 族、159 条消费点；:root 取色合并 tokens.css 后，
   // 7 个 --tk-* 族不再误判为缺声明，gap 族由 36 降为 35。
-  it('A1 · 规模锁：199 族 / 2981 条消费点 / 35 个 gap 族（少一个族说明扫描口径退化，不是「更干净」）', () => {
+  // 基线校正：2981 → 2997。上一轮 UI 迭代（窄屏/可访问性）另有 16 条颜色 token 消费点
+  //   已落进源码但漏记账；本次按实际普查补齐，FAMILIES（199）与 gap 族（35）均未变。
+  it('A1 · 规模锁：199 族 / 2997 条消费点 / 35 个 gap 族（少一个族说明扫描口径退化，不是「更干净」）', () => {
     expect(FAMILIES.size).toBe(199);
-    expect(CENSUS_ROWS.length).toBe(2981);
+    expect(CENSUS_ROWS.length).toBe(2997);
     expect([...FAMILIES.values()].filter((f) => !declaredEverywhere(f.token)).length).toBe(35);
   });
 

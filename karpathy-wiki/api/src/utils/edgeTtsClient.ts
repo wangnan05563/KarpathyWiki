@@ -3,7 +3,7 @@
 // 设计动机：
 //   - 浏览器原生 Web Speech API 中文音色机械、不自然，用户体验差
 //   - 微软 Edge TTS 提供与 Azure 神经网络音色同源的免费 TTS（无 API Key、无字符上限）
-//   - 参考 D:\code\otherProjects\20_News 的 Python edge-tts 方案，用 undici WebSocket 实现
+//   - 参考 D:\code\20_News 的 Python edge-tts 方案，用 undici WebSocket 实现
 //   - 为什么用 undici 而非 Node 22 内置 WebSocket：内置 WebSocket 不支持自定义 headers，
 //     Edge TTS 服务需要 User-Agent / Origin headers；undici 已是项目直接依赖
 //

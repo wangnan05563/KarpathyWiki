@@ -174,6 +174,15 @@ const MATRIX: MatrixEntry[] = [
       + '这条靠样本断言 + 「不得再自拼 raw 目录」源码锁守住。',
   },
   {
+    file: 'routes/github-ingest.ts',
+    writes: 'POST /api/ingest/github → fs.mkdir(rawDir)/writeFile(github-<owner>-<repo>-<ts>.md)',
+    verdict: 'outside',
+    samples: [path.join(getVaultRawDir(VAULT), 'github-owner-repo-2026-12-04T10-12-33.md')],
+    reason:
+      '与 bookmark-ingest 同构：落点并回 vault/raw，但文件名 github- 前缀不在 RAW_ARCHIVE_PATTERN'
+      + '（只清 wiki-batch-/wiki-compile-/input- 内部临时件）内，因此用户导入的仓库快照不会被清理窗口删到。',
+  },
+  {
     file: 'workflows/batch-fix-job.ts',
     writes: 'persistSnapshot/stats → fs.mkdir/writeFile/rename/rm',
     verdict: 'outside',

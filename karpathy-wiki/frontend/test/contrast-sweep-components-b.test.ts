@@ -73,11 +73,11 @@ const POINTS: Point[] = [
   { f: 'ConversationSidebar.vue', ln: 474, sel: '.conv-action-btn:hover', face: 'var(--accent-cyan-a25)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
   { f: 'ConversationSidebar.vue', ln: 485, sel: '.pin-btn.pin-active', face: 'var(--accent-cyan-a25)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
   { f: 'ConversationSidebar.vue', ln: 539, sel: '.conv-menu-item:hover', face: 'var(--accent-cyan-a25)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
-  { f: 'DocumentTabs.vue', ln: 248, sel: '.doc-tab:hover border', face: 'var(--accent-purple-a12)', fg: 'var(--purple-readable)', bare: 'var(--neon-purple)', kind: 'ui' },
-  { f: 'DocumentTabs.vue', ln: 260, sel: '.doc-tab.active border', face: 'var(--accent-cyan-a15)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'ui' },
-  { f: 'DocumentTabs.vue', ln: 268, sel: '.tab-pin', face: CARD, fg: 'var(--pink-readable)', bare: 'var(--neon-magenta)', kind: 'text' },
-  { f: 'DocumentTabs.vue', ln: 274, sel: '.doc-tab.drag-over border', face: 'var(--accent-cyan-a18)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'ui' },
-  { f: 'DocumentTabs.vue', ln: 302, sel: '.tab-close:hover', face: 'var(--accent-pink-a20)', fg: 'var(--pink-readable)', bare: 'var(--neon-magenta)', kind: 'text' },
+  { f: 'DocumentTabs.vue', ln: 257, sel: '.doc-tab:hover border', face: 'var(--accent-purple-a12)', fg: 'var(--purple-readable)', bare: 'var(--neon-purple)', kind: 'ui' },
+  { f: 'DocumentTabs.vue', ln: 269, sel: '.doc-tab.active border', face: 'var(--accent-cyan-a15)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'ui' },
+  { f: 'DocumentTabs.vue', ln: 276, sel: '.tab-pin', face: CARD, fg: 'var(--pink-readable)', bare: 'var(--neon-magenta)', kind: 'text' },
+  { f: 'DocumentTabs.vue', ln: 281, sel: '.doc-tab.drag-over border', face: 'var(--accent-cyan-a18)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'ui' },
+  { f: 'DocumentTabs.vue', ln: 320, sel: '.tab-close:hover', face: 'var(--accent-pink-a20)', fg: 'var(--pink-readable)', bare: 'var(--neon-magenta)', kind: 'text' },
   { f: 'ModelSelector.vue', ln: 450, sel: '.ms-source.personal color', face: 'rgba(0, 245, 255, 0.08)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
   { f: 'ModelSelector.vue', ln: 451, sel: '.ms-source.personal border', face: 'rgba(0, 245, 255, 0.08)', fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'ui' },
   { f: 'ModelSelector.vue', ln: 511, sel: '.selected .ms-item-model', face: CARD, fg: 'var(--accent-readable)', bare: 'var(--neon-cyan)', kind: 'text' },
@@ -220,7 +220,7 @@ const FAMILY_COUNTS: Record<string, { accent: number; pink: number; purple: numb
   'BatchProgressBar.vue': { accent: 2, pink: 4, purple: 0 },
   'ClarifyCard.vue': { accent: 3, pink: 0, purple: 1 },
   'ConversationSidebar.vue': { accent: 5, pink: 0, purple: 0 },
-  'DocumentTabs.vue': { accent: 2, pink: 2, purple: 1 },
+  'DocumentTabs.vue': { accent: 2, pink: 3, purple: 1 },
   'HealthIssueList.vue': { accent: 4, pink: 2, purple: 0 },
   'InputToolbar.vue': { accent: 3, pink: 0, purple: 0 },
   'MarkdownRenderer.vue': { accent: 5, pink: 0, purple: 4 },
@@ -357,7 +357,10 @@ describe('T04470 批次 B：13 个组件 64 面逐主题实算达标', () => {
     const total = Object.values(FAMILY_COUNTS).reduce((a, v) => a + v.accent + v.pink + v.purple, 0);
     // T04462 在 RefsList 追加 5 处（紫 4 / 粉 1），本批 64 点的历史账保持不变
     const t04462Extra = FAMILY_COUNTS['RefsList.vue'].pink + FAMILY_COUNTS['RefsList.vue'].purple;
-    expect(total - t04462Extra).toBe(64);
+    // DocumentTabs .tab-dirty-dot 是 PRD R-E4 的未保存状态点（10 状态点另计），
+    // 它消费 --pink-readable 但不属于 64 个可包裹消费点；从总账里减去这 1 处状态点。
+    const tabDirtyDotStatePoint = 1;
+    expect(total - t04462Extra - tabDirtyDotStatePoint).toBe(64);
     const strokes = Object.values(TINT_STROKES).reduce((a, v) => a + v.accent + v.pink + v.purple, 0);
     expect(strokes, 'T04468 描边账与 TINT_BASE 历史基线（35）不再一致').toBe(TINT_STROKE_TOTAL);
   });

@@ -1,7 +1,7 @@
 // scripts/link-harness.mjs
 // 构建前置：把 @wiki/harness 的 node_modules 链接强制重建为指向源码目录的绝对 junction。
 // 背景（2026-11-16）：pnpm 11 在本机 Windows 上写入的 link: 相对软链会多算一级 `..`
-// （指向 D:\otherProjects\... 而非 D:\code\otherProjects\...），且 api 的 file: 依赖
+// （指向 D:\otherProjects\... 而非 D:\code\...），且 api 的 file: 依赖
 // 会把 wiki-harness 复制到 .pnpm 时丢掉 dist junction，导致 tsc 找不到 @wiki/harness。
 // 这里直接以绝对 target 建 junction，dist -> release/harness 的链路即可被 TypeScript 解析。
 
