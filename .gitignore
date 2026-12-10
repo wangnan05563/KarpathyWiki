@@ -181,3 +181,6 @@ _scratch_*/
 
 # 隔离 UI 审计工作目录（本地临时，可整体删除）
 kw_ui_audit_*/
+
+# 隔离 UI 审计临时 Vite 配置（不入库）
+karpathy-wiki/frontend/vite.audit.config.ts
