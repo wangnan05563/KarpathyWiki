@@ -1,0 +1,29 @@
+{
+  "project": "KarpathyWiki四期",
+  "date": "2026-12-10",
+  "round": 2,
+  "environment": {
+    "api": "http://127.0.0.1:3100",
+    "vite": "http://127.0.0.1:5174/wiki/",
+    "data": "isolated vault copy",
+    "browser": "Chromium headless 1600x1000"
+  },
+  "tasks": [
+    {"taskNo": "T07428", "feature": "重新生成建议", "result": "pass", "verified": true, "evidence": ["T07428-before.png", "T07428-confirm.png", "T07428-after.png", "T07428-repeat.png"]},
+    {"taskNo": "T07442", "feature": "查看知识库页面", "result": "pass", "verified": true, "evidence": ["T07442-answer.png", "T07442-refs-expanded.png", "T07442-browse-jump.png", "T07442-repeat.png"]},
+    {"taskNo": "T07480", "feature": "关闭弹窗", "result": "blocked", "verified": false, "blocker": "页面不存在标题所指的关闭弹窗控件", "evidence": ["../shots-current/ingest-file.png"]},
+    {"taskNo": "T07558", "feature": "加载项", "result": "blocked", "verified": false, "blocker": "页面不存在可交互的加载项控件", "evidence": ["../shots-current/data-clean.png"]},
+    {"taskNo": "T07569", "feature": "批量删除", "result": "blocked", "verified": false, "blocker": "删除成功但自动刷新读到旧缓存列表", "evidence": ["T07569-after-auto-refresh.png", "T07569-manual-rescan.png", "T07569-result.json"]},
+    {"taskNo": "T07578", "feature": "重新选择", "result": "pass", "verified": true, "evidence": ["T07578-warning-20261210b.png", "T07578-modal-open.png", "T07578-modal-closed.png", "T07578-repeat.png"]},
+    {"taskNo": "T07618", "feature": "从服务商可用模型中选取", "result": "pass", "verified": true, "evidence": ["T07618-blank-base.png", "T07618-model-dropdown.png", "T07618-selected.png", "T07618-repeat.png"]},
+    {"taskNo": "T07656", "feature": "启动隧道", "result": "pass", "verified": true, "evidence": ["T07656-before.png", "T07656-started.png", "T07656-repeat-start.png", "T07656_T07657-result.json"]},
+    {"taskNo": "T07657", "feature": "停止隧道", "result": "pass", "verified": true, "evidence": ["T07657-stopped.png", "T07656_T07657-result.json"]},
+    {"taskNo": "T07658", "feature": "现在检测", "result": "pass", "verified": true, "evidence": ["T07658-empty.png", "T07658-after-check.png", "T07658-repeat.png"]},
+    {"taskNo": "T07662", "feature": "填写隧道名称", "result": "pass", "verified": true, "evidence": ["T07662-step1.png", "T07662-empty-warning.png", "T07662-name-filled.png", "T07662-after-create.png", "T07662_T07663-result.json"]},
+    {"taskNo": "T07663", "feature": "填写固定域名", "result": "pass", "verified": true, "evidence": ["T07663-empty-warning.png", "T07663-host-filled.png", "T07662_T07663-result.json"]}
+  ],
+  "untouched": [
+    {"taskNo": "T06811", "status": "todo", "reason": "缺环境：legacy 配置迁移发布链"},
+    {"taskNo": "T06812", "status": "todo", "reason": "缺环境：真实 embedding 与万级真实语料"}
+  ]
+}

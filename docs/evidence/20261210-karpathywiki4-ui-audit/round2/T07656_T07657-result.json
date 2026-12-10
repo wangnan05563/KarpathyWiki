@@ -1,0 +1,124 @@
+{
+  "start": {
+    "url": "https://numerical-labels-marcus-mens.trycloudflare.com",
+    "body": "内网穿透\n\n将本地知识库服务通过隧道暴露到公网，支持 Cloudflare / cpolar / Tailscale\n\n隧道状态\n运行状态\n运行中\n服务商\nCloudflare Tunnel\n公网地址\nhttps://numerical-labels-marcus-mens.trycloudflare.com\n复制\n打开\n启动隧道\n停止隧道\n前置条件自检\n全部满足，可以直接启动 · 刚刚检测\n重新检测\n已满足\ncloudflared 程序\n本机已有 cloudflared.exe\n改二进制路径\n已满足\n临时域名（每次重启会变）\nquick 模式无需任何账号，启动后直接给一个 trycloudflare 临时地址\n打开配置向导\n已满足\n本地服务端口\n3100 端口上有服务在监听\n改本地端口\n穿透配置\n服务商\nCloudflare Tunnel（免注册）\n免注册，自动分配 trycloudflare 域名。大陆访问可能不稳定。支持 Named Tunnel 固定域名。\n切换服务商只改这个表单，要点下方「保存配置」才会写入配置。\n隧道模式\nQuick（临时域名，免注册）\nNamed（固定域名，需配置）\n每次启动分配不同的 trycloudflare 域名，开箱即用\n本地端口\n自动\n隧道把公网流量转到本机的这个端口；不确定就勾选「自动」，继承服务端口 3100\n程序路径\n开机自启\n服务启动时自动建立隧道\n保存配置\n使用说明\n选择服务商：\nCloudflare：免注册即用，Quick 模式开箱即用，Named 模式支持固定域名\ncpolar：国内推荐，需注册获取 authtoken\nTailscale：免费固定 ts.net 地址，需预装 Tailscale\n如选 cpolar，需到官网注册获取 authtoken 并填入\n如选 Cloudflare Named 模式，点击\"开始配置向导\"完成三步配置；不再使用时点「删除隧道」回收（已分享的固定域名链接会失效，DNS 的 CNAME 记录需到 Cloudflare 控制台手工删除）\n如选 Tailscale：装好并登录客户端后，用上方面板「前置条件自检」确认四项（安装/登录/MagicDNS/Funnel）是否满足，首次启动还需浏览器授权一次\n本地端口勾选「自动」即使用服务端口，也可取消勾选手动指定\n点击\"保存配置\"持久化到 config.json\n点击\"启动隧道\"建立穿透，获得公网 URL\n开机自启开启后，服务启动时自动建立隧道",
+    "api": {
+      "status": 200,
+      "body": "{\"status\":\"running\",\"publicUrl\":\"https://numerical-labels-marcus-mens.trycloudflare.com\",\"provider\":\"cloudflare\",\"lastStartError\":null}"
+    },
+    "responses": [
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/config",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/prerequisites",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/start",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      }
+    ],
+    "url2": "https://continually-dust-cement-firms.trycloudflare.com",
+    "api2": {
+      "status": 200,
+      "body": "{\"status\":\"running\",\"publicUrl\":\"https://continually-dust-cement-firms.trycloudflare.com\",\"provider\":\"cloudflare\",\"lastStartError\":null}"
+    }
+  },
+  "stop": {
+    "body": "内网穿透\n\n将本地知识库服务通过隧道暴露到公网，支持 Cloudflare / cpolar / Tailscale\n\n隧道状态\n运行状态\n已停止\n服务商\nCloudflare Tunnel\n启动隧道\n停止隧道\n前置条件自检\n全部满足，可以直接启动 · 刚刚检测\n重新检测\n已满足\ncloudflared 程序\n本机已有 cloudflared.exe\n改二进制路径\n已满足\n临时域名（每次重启会变）\nquick 模式无需任何账号，启动后直接给一个 trycloudflare 临时地址\n打开配置向导\n已满足\n本地服务端口\n3100 端口上有服务在监听\n改本地端口\n穿透配置\n服务商\nCloudflare Tunnel（免注册）\n免注册，自动分配 trycloudflare 域名。大陆访问可能不稳定。支持 Named Tunnel 固定域名。\n切换服务商只改这个表单，要点下方「保存配置」才会写入配置。\n隧道模式\nQuick（临时域名，免注册）\nNamed（固定域名，需配置）\n每次启动分配不同的 trycloudflare 域名，开箱即用\n本地端口\n自动\n隧道把公网流量转到本机的这个端口；不确定就勾选「自动」，继承服务端口 3100\n程序路径\n开机自启\n服务启动时自动建立隧道\n保存配置\n使用说明\n选择服务商：\nCloudflare：免注册即用，Quick 模式开箱即用，Named 模式支持固定域名\ncpolar：国内推荐，需注册获取 authtoken\nTailscale：免费固定 ts.net 地址，需预装 Tailscale\n如选 cpolar，需到官网注册获取 authtoken 并填入\n如选 Cloudflare Named 模式，点击\"开始配置向导\"完成三步配置；不再使用时点「删除隧道」回收（已分享的固定域名链接会失效，DNS 的 CNAME 记录需到 Cloudflare 控制台手工删除）\n如选 Tailscale：装好并登录客户端后，用上方面板「前置条件自检」确认四项（安装/登录/MagicDNS/Funnel）是否满足，首次启动还需浏览器授权一次\n本地端口勾选「自动」即使用服务端口，也可取消勾选手动指定\n点击\"保存配置\"持久化到 config.json\n点击\"启动隧道\"建立穿透，获得公网 URL\n开机自启开启后，服务启动时自动建立隧道",
+    "api": {
+      "status": 200,
+      "body": "{\"status\":\"stopped\",\"publicUrl\":null,\"provider\":\"cloudflare\",\"lastStartError\":null}"
+    },
+    "url_visible": false,
+    "responses": [
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/stop",
+        "status": 200
+      },
+      {
+        "url": "http://127.0.0.1:5174/wiki/api/tunnel/status",
+        "status": 200
+      }
+    ]
+  },
+  "processes": {
+    "before": [],
+    "running": [
+      {
+        "pid": 27048,
+        "name": "cloudflared.exe",
+        "cmdline": "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe tunnel --url http://localhost:3100 --no-autoupdate",
+        "status": "running",
+        "create_time": 1796886660.1817906
+      }
+    ],
+    "after_stop": [],
+    "running2": [
+      {
+        "pid": 26564,
+        "name": "cloudflared.exe",
+        "cmdline": "C:\\Program Files (x86)\\cloudflared\\cloudflared.exe tunnel --url http://localhost:3100 --no-autoupdate",
+        "status": "running",
+        "create_time": 1796886740.3411496
+      }
+    ],
+    "final": []
+  },
+  "url_checks": {
+    "running": {
+      "ok": false,
+      "error": "HTTP Error 530: <none>"
+    },
+    "after_stop": {
+      "ok": false,
+      "error": "HTTP Error 530: <none>"
+    }
+  },
+  "final_status": {
+    "status": 200,
+    "body": "{\"status\":\"stopped\",\"publicUrl\":null,\"provider\":\"cloudflare\",\"lastStartError\":null}"
+  }
+}

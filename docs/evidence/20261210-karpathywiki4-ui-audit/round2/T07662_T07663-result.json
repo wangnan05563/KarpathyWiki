@@ -1,0 +1,30 @@
+{
+  "tunnel_name": "kw-ui-audit-20261210-152849",
+  "hostname": "kw-ui-audit-20261210.xianyuhunter.com",
+  "wizard_open": true,
+  "step1_visible": true,
+  "step1_text": "Cloudflare Named Tunnel 配置向导\n授权登录\n2\n创建隧道\n3\n配置 DNS\n输入一个隧道名称（如 my-wiki-tunnel），系统会创建命名隧道并生成 credentials 文件。\n创建隧道",
+  "empty_warning": [
+    "授权成功，cert.pem 已生成",
+    "请输入隧道名称"
+  ],
+  "value1": "kw-ui-audit-20261210-152849",
+  "value2": "kw-ui-audit-20261210-152849",
+  "step2_visible": true,
+  "after_create_text": "Cloudflare Named Tunnel 配置向导\n授权登录\n创建隧道\n3\n配置 DNS\n输入你要绑定的固定域名（如 wiki.example.com）。该域名的 DNS 必须由 Cloudflare 管理。配置成功后会自动切换到 Named 模式。\n配置 DNS",
+  "create_messages": [
+    "隧道创建成功，可以继续配置 DNS 路由"
+  ],
+  "host_empty_warning": [
+    "隧道创建成功，可以继续配置 DNS 路由",
+    "请输入固定域名"
+  ],
+  "host_value1": "kw-ui-audit-20261210.xianyuhunter.com",
+  "host_value2": "kw-ui-audit-20261210.xianyuhunter.com",
+  "dialog_after_escape": 0,
+  "tunnel_info_cli": {
+    "code": 0,
+    "out": "Your tunnel f911ab97-41a4-42cd-aca9-fd18c412b917 does not have any active connection.\n",
+    "err": ""
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "count": "1 个待审核",
+  "items": [
+    "◈ MCP 协议entities/mcp.md4 个建议"
+  ],
+  "before": "AI 标签建议（点击确认采纳）：\n+ 协议\n+ AI",
+  "toasts": [
+    "已重新生成 4 个标签建议"
+  ],
+  "after": "AI 标签建议（点击确认采纳）：\n+ 协议\n+ AI\n+ MCP\n+ AI工具",
+  "repeat": "AI 标签建议（点击确认采纳）：\n+ 协议\n+ AI\n+ MCP\n+ AI工具",
+  "repeat_toasts": [
+    "已重新生成 4 个标签建议"
+  ]
+}

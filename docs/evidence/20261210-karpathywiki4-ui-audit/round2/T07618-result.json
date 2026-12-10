@@ -1,0 +1,14 @@
+{
+  "initial": {
+    "base": "http://127.0.0.1:3099/v1",
+    "key": "stub-key",
+    "model": "stub-main"
+  },
+  "blank_base_toast": [
+    "请先填写 API Base URL"
+  ],
+  "model_select_text": "stub-main",
+  "after_select": "stub-alt",
+  "repeat_select_count": 1,
+  "repeat_model": "stub-main"
+}

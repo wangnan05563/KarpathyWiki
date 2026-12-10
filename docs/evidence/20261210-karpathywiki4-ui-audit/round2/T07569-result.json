@@ -1,0 +1,35 @@
+{
+  "summary": "冗余 1\n重复 0 组\n重命名 0",
+  "delete_toasts": [
+    "已永久删除 1 个文件",
+    "页面数据加载成功"
+  ],
+  "repeat_summary": "冗余 0\n重复 0 组\n重命名 0",
+  "repeat_disabled": true,
+  "after_rows": 0,
+  "after_progress": "",
+  "manual_rows": 0,
+  "manual_text": "页面质量清洗\n\n只处理知识库里的页面内容（查重、补元信息、归档）；临时缓存与日志在「缓存与日志清理」\n\n重新扫描\n预检\n重复检测\nAI 分析\n\nAI 分析会调用你在「配置 / 我的」里填写的模型，按你的额度计费。\n\n页面总数\n1\n口径与仪表盘一致：entities / concepts / comparisons / queries / qa / solutions\n缺元信息\n1 个\n页头的 type/title 缺失，编译和图谱会识别不到它\n只看这类\n批量补元信息 (1)\n标题重复\n0 个\n没有这类页面\n无出链\n0 个\n没有这类页面\n字数过短\n1 个\n正文不足 100 词，多半是占位页或编译中断\n只看这类\n选中这些 (1)\n读取失败\n0 个\n没有这类页面\n已加载 1 个页面，其中 1 个有可处理的问题\n全部目录\n筛出 1 / 1 个页面\n未选择页面\n文件路径\n标题\n问题数\n↓\n评分\n字数\n出链\n目录\n元信息\n问题分类\nentities/mcp.md\nMCP 协议\n2\n26.7\n17\n1\nentities\n缺元信息\n缺元信息\n字数过短\n共 1 个页面\n每页\n50 条\n1",
+  "api_log": [
+    {
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/pages?fields=lean",
+      "status": 200,
+      "body": "[{\"path\":\"entities/audit-temp.md\",\"title\":\"audit-temp\",\"qualityScore\":0.3,\"metadata\":{\"wordCount\":3,\"internalLinks\":0,\"directory\":\"entities\",\"hasFrontmatter\":false},\"issues\":[]},{\"path\":\"entities/mcp.md\",\"title\":\"MCP 协议\",\"qualityScore\":26.7,\"metadata\":{\"wordCount\":17,\"internalLinks\":1,\"directory\":\"entities\",\"hasFrontmatter\":false},\"issues\":[]}]"
+    },
+    {
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/delete",
+      "status": 200,
+      "body": "{\"deleted\":[\"entities/audit-temp.md\"],\"errors\":[]}"
+    },
+    {
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/pages?fields=lean",
+      "status": 200,
+      "body": "[{\"path\":\"entities/audit-temp.md\",\"title\":\"audit-temp\",\"qualityScore\":0.3,\"metadata\":{\"wordCount\":3,\"internalLinks\":0,\"directory\":\"entities\",\"hasFrontmatter\":false},\"issues\":[]},{\"path\":\"entities/mcp.md\",\"title\":\"MCP 协议\",\"qualityScore\":26.7,\"metadata\":{\"wordCount\":17,\"internalLinks\":1,\"directory\":\"entities\",\"hasFrontmatter\":false},\"issues\":[]}]"
+    },
+    {
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/pages?fields=lean",
+      "status": 200,
+      "body": "[{\"path\":\"entities/mcp.md\",\"title\":\"MCP 协议\",\"qualityScore\":26.7,\"metadata\":{\"wordCount\":17,\"internalLinks\":1,\"directory\":\"entities\",\"hasFrontmatter\":false},\"issues\":[]}]"
+    }
+  ]
+}
