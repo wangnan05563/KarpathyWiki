@@ -8,7 +8,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { VaultService } from '../src/vault/vault-service.js';
-import { deleteFiles, archiveFiles } from '../src/data-clean/quality-scanner.js';
+import { deleteFiles, archiveFiles, scanVault } from '../src/data-clean/quality-scanner.js';
+import { resetPageSnapshot } from '../src/utils/derived-cache.js';
 
 let vaultDir: string;
 let archiveDir: string;
@@ -16,6 +17,10 @@ let archiveDir: string;
 function makeRealVault(): VaultService {
   return {
     getVaultPath: () => vaultDir,
+    // T08718：扫描签名会读版本号；测试里版本号恒定，用来复现「不推进 revision 的直接改盘」
+    getChangeRevision: () => 0,
+    // 真实读盘，避免扫描器把所有页面都降级成 unscored 占位
+    readFile: (rel: string) => fs.readFile(path.join(vaultDir, rel), 'utf-8'),
   } as unknown as VaultService;
 }
 
@@ -74,5 +79,43 @@ describe('archiveFiles 路径解析', () => {
     expect(res.errors).toHaveLength(0);
     expect(res.archived).toContain(target);
     await expect(fs.access(path.join(vaultDir, 'entities', 'archive-me.md'))).rejects.toBeDefined();
+  });
+});
+
+// T08718：删除/归档绕过 VaultService 直接改盘，不推进版本号；
+// 若不做显式快照失效，下一次扫描会复用删除前的页面签名并命中旧结果，
+// 页面表现为「删除成功但列表还是旧的」。
+describe('T08718 改盘后立即扫描', () => {
+  it('删除成功后的下一次扫描不再返回该页（不等 chokidar 事件）', async () => {
+    resetPageSnapshot();
+    const rel = 'entities/cache-me.md';
+    await fs.writeFile(path.join(vaultDir, 'entities', 'cache-me.md'), '# Cache\n正文', 'utf-8');
+    const vault = makeRealVault();
+
+    const before = await scanVault(vault);
+    expect(before.some((p) => p.path === rel)).toBe(true);
+
+    const res = await deleteFiles(vault, [rel], false);
+    expect(res.deleted).toContain(rel);
+
+    // 关键：不等待、不重建 vault，紧跟的扫描必须立刻看不到该页
+    const after = await scanVault(vault);
+    expect(after.some((p) => p.path === rel)).toBe(false);
+  });
+
+  it('归档成功后的下一次扫描不再返回该页', async () => {
+    resetPageSnapshot();
+    const rel = 'entities/archive-cache.md';
+    await fs.writeFile(path.join(vaultDir, 'entities', 'archive-cache.md'), '# Archive\n正文', 'utf-8');
+    const vault = makeRealVault();
+
+    const before = await scanVault(vault);
+    expect(before.some((p) => p.path === rel)).toBe(true);
+
+    const res = await archiveFiles(vault, [rel], false);
+    expect(res.archived).toContain(rel);
+
+    const after = await scanVault(vault);
+    expect(after.some((p) => p.path === rel)).toBe(false);
   });
 });

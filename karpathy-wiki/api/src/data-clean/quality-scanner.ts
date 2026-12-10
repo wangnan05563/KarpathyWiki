@@ -17,7 +17,7 @@ import {
 import type { PageQualityScore, DuplicatePair, MergeResult, PrecheckResult, PrecheckWarningCategory } from "../types.js";
 // O2/O3：全库扫描改为有界并发 + 按页面签名缓存 + 周期性让出事件循环
 import { DEFAULT_SCAN_CONCURRENCY, mapWithConcurrency, yieldToEventLoop } from "../utils/async-pool.js";
-import { computePageSignature, DerivedCache } from "../utils/derived-cache.js";
+import { computePageSignature, DerivedCache, resetPageSnapshot } from "../utils/derived-cache.js";
 // T04502：整页解析一律走收敛层。直连 matter() 不带 options 时会启用 gray-matter 的内容缓存，
 // 而缓存条目在解析前就写入（data:{}），坏 YAML 抛异常后缓存仍收下半成品——同一串字节
 // 第一次读抛、第二次起「解析成功」且 data 为空，坏页判定于是随「本进程第几次读」变脸。
@@ -265,6 +265,17 @@ export function mergeDuplicateFrontmatter(
 //   （T02843 起该防线移到中立模块，quality-scanner 与 misplaced-pages 从同一处取）
 
 //  Archive 
+/**
+ * T08718：删除/归档/重命名都是**绕过 VaultService 的直接改盘**（fs.unlink / fs.rename），
+ * 不会推进 vault 版本号；而页面签名快照按 (vaultPath, revision) 复用（SNAPSHOT_MEMO_TTL_MS），
+ * revision 不变时下一次 GET /api/data-clean/pages 仍会拿到改盘前的签名，命中旧扫描缓存，
+ * 表现为「删除成功但列表还是旧的」，要等 chokidar 事件补上版本号才恢复。
+ * 故这类改盘成功后必须显式失效快照，让紧随其后的刷新立即回源。
+ */
+function invalidateSnapshotAfterDiskMutation(): void {
+  resetPageSnapshot();
+}
+
 export async function archiveFiles(
   vault: VaultService,
   files: string[],
@@ -300,6 +311,7 @@ export async function archiveFiles(
       errors.push(`Archive failed ${filePath}: ${err}`);
     }
   }
+  if (!dryRun && archived.length > 0) invalidateSnapshotAfterDiskMutation();
   return { archived, errors };
 }
 
@@ -325,6 +337,7 @@ export async function deleteFiles(
       errors.push(`Delete failed ${filePath}: ${err}`);
     }
   }
+  if (!dryRun && deleted.length > 0) invalidateSnapshotAfterDiskMutation();
   return { deleted, errors };
 }
 
@@ -418,6 +431,7 @@ export async function renameFile(
     if (await fileExists(toAbs)) throw new Error(`目标已存在：${toRel}`);
     if (!dryRun) {
       await vaultRetry(() => fs.rename(fromAbs, toAbs), `rename:${fromRel}->${toRel}`);
+      invalidateSnapshotAfterDiskMutation();
     }
     renamed.push(toRel);
   } catch (err) {

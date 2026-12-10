@@ -1,0 +1,53 @@
+{
+  "env": {
+    "api": "http://127.0.0.1:3100",
+    "vite": "http://127.0.0.1:5174/wiki/"
+  },
+  "steps": [
+    {
+      "shot": "T07569-r3-before.png"
+    },
+    {
+      "shot": "T07569-r3-ai-result.png"
+    },
+    {
+      "shot": "T07569-r3-confirm.png"
+    },
+    {
+      "shot": "T07569-r3-after-delete.png"
+    }
+  ],
+  "ok": true,
+  "byokInjected": true,
+  "beforeTotal": "2",
+  "redundantBadge": "批量删除 (1)",
+  "afterTotal": "1",
+  "rowGone": true,
+  "callsAfterDelete": [
+    {
+      "method": "DELETE",
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/delete",
+      "status": 200,
+      "at": 1796898216.5416403
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/misplaced",
+      "status": 200,
+      "at": 1796898216.6560254
+    },
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:5174/wiki/api/data-clean/pages?fields=lean",
+      "status": 200,
+      "at": 1796898216.5672073,
+      "pagePaths": [
+        "entities/mcp.md"
+      ]
+    }
+  ],
+  "deleteResponse": 200,
+  "firstPagesAfterDelete": [
+    "entities/mcp.md"
+  ]
+}
