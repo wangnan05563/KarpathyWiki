@@ -187,3 +187,10 @@ karpathy-wiki/frontend/vite.audit.config.ts
 
 # 隔离 UI 审计工作目录（kw_ui_audit3_* 等本地临时目录）
 kw_ui_audit3_*/
+
+# ---------- 文档治理：Publishing 验收原始输出 ----------
+# 按 docs/README 命名与归档约定，原始测试输出/截图属过程材料，不入库；
+# 仓库只保留 acceptance-report.md 与 traceability.md。
+docs/evidence/publishing-3-1/*.png
+docs/evidence/publishing-3-1/*.json
+docs/evidence/publishing-3-1/*.txt

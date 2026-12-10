@@ -156,7 +156,7 @@ karpathy-wiki/
 
 - [快速上手指南](../docs/getting-started.md)
 - [V2 交付档案](../docs/evidence/delivery/karpathy-wiki-delivery-v2.md)
-- [数据清洗 SRS](../docs/requirements/data-cleaning-srs.md) / [HLD](../docs/design/data-cleaning-hld.md)
+- [数据清洗 SRS](../docs/requirements/data-cleaning-v1-0-srs.md) / [HLD](../docs/design/data-cleaning-hld.md)
 - [MCP 接口说明](../docs/reference/mcp-interface.md)
 
 ## 贡献指南

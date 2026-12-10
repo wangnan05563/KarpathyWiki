@@ -3,7 +3,7 @@
 - 鏂囨。鐗堟湰: v1.0
 - 鏃ユ湡: 2026-07-25
 - 鐘舵€? 璇勫閫氳繃
-- 璁捐渚濇嵁: [data-cleaning-SRS-v1.0](../requirements/data-cleaning-srs.md)
+- 璁捐渚濇嵁: [data-cleaning-SRS-v1.0](../requirements/data-cleaning-v1-0-srs.md)
 - 瀛愮郴缁熶綅缃? api/src/routes/data-clean.ts + frontend/src/views/DataClean.vue
 - 闆嗘垚妯″潡: vault-service.ts, compile-workflow.ts, cleanup.ts, search-util.ts
 

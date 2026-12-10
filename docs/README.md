@@ -1,6 +1,6 @@
 # KarpathyWiki 项目文档
 
-本目录是仓库唯一的项目文档库。需求、设计、开发指南、调研、评审、验收和发布档案均在此维护，不再使用 `karpathy-wiki/docs/`。
+本目录是仓库唯一的项目文档库。需求、设计、开发指南、验收和发布档案均在此维护，不再使用 `karpathy-wiki/docs/`。历史计划、调研与评审属过程文档，已按文档治理规则清理，不再随仓库提供。
 
 ## 阅读入口
 
@@ -20,23 +20,22 @@
 | [V4.0 需求](requirements/karpathy-wiki-v4-0-requirements.md) | V4.0 产品需求 |
 | [V5.0 需求](requirements/karpathy-wiki-v5-0-requirements.md) | 体验与主题优化 |
 | [Publishing 3.1 PRD](requirements/publishing-3-1-prd.md) | GitHub Wiki 与发布工作台 |
-| [数据清洗 SRS](requirements/data-cleaning-srs.md) | 数据清洗子系统 |
-| [QQ 导入 SRS](requirements/qq-ingest-srs.md) | QQ 聊天记录导入 |
-| [问答流 V2 需求](requirements/query-conversation-v2-requirements.md) | 知识库问答与对话流 |
-| [移动端需求](requirements/mobile-requirements.md) | 移动端适配 |
-| [账户与数据隔离](requirements/user-registration-and-data-isolation.md) | 注册、鉴权与数据隔离 |
-| [UX 优化需求](requirements/ux-improvement-requirements-v1-0.md) | 2026-10 UX 优化 |
+| [数据清洗 SRS](requirements/data-cleaning-v1-0-srs.md) | 数据清洗子系统 |
+| [QQ 导入 SRS](requirements/qq-ingest-v1-1-srs.md) | QQ 聊天记录导入 |
+| [问答流 V2 需求](requirements/query-conversation-v2-0-requirements.md) | 知识库问答与对话流 |
+| [移动端需求](requirements/mobile-v1-0-requirements.md) | 移动端适配 |
+| [账户与数据隔离](requirements/user-registration-and-data-isolation-v1-0-requirements.md) | 注册、鉴权与数据隔离 |
+| [UX 优化需求](requirements/ux-improvement-v1-0-requirements.md) | 2026-10 UX 优化 |
 
 ## 设计
 
 - [概要设计](design/karpathy-wiki-high-level-design.md)
 - [上下文治理](design/context-governance-design.md)
-- [线程记忆与本地持久化](design/thread-memory-and-local-persistence.md)
+- [线程记忆与本地持久化](design/thread-memory-and-local-persistence-design.md)
 - [数据清洗 HLD](design/data-cleaning-hld.md)
-- [编译重试与幂等](design/compile-retry-idempotency.md)
-- [图谱渲染评估](design/graph-rendering-evaluation.md)
+- [编译重试与幂等](design/compile-retry-idempotency-design.md)
 - [RBAC 权限设计](design/rbac-design.md)
-- [流式消息气泡](design/streaming-chat-bubbles.md)
+- [流式消息气泡](design/streaming-chat-bubbles-design.md)
 - [问答流概要设计](design/query-conversation-high-level-design.md)
 - [问答流详细设计](design/query-conversation-detailed-design.md)
 - [Publishing 3.1 数据模型与 Manifest](design/publishing-3-1-data-model-and-manifest.md)
@@ -51,29 +50,20 @@
 - [Linux 部署](guides/linux-deployment.md)
 - [媒体生成配置](guides/media-generation-config.md)
 
-## 计划与调研
+## 验收口径
 
-- [V4.0 P0 实施计划](plans/v4-p0-implementation-plan.md)
-- [问答流 V2 实施计划](plans/query-conversation-v2-implementation-plan.md)
-- [DeepSeek Harness 调研](research/deepseek-harness-evaluation.md)
-- [wiki-harness 升级调研](research/wiki-harness-upgrade-research.md)
-- [竞品调研与优化需求](research/competitor-product-research-2026-10.md)
-- [竞品对标建议](research/competitor-benchmark-recommendations-2026-08-31.md)
-
-## 评审与验收
-
-[评审归档索引](reviews/README.md) 汇总需求评审、设计评审、代码走查和页面验收。历史评审是时点证据，不代表当前实现状态；当前行为以源码、测试和对应版本的正式规格为准。
+历史评审与页面验收记录属时点过程文档，已按文档治理规则清理；当前行为以源码、测试和对应版本的正式规格为准。
 
 ## 交付与质量证据
 
-- [Publishing 3.1 验收报告](evidence/publishing-3.1/acceptance-report.md)
-- [Publishing 3.1 需求追溯](evidence/publishing-3.1/traceability.md)
+- [Publishing 3.1 验收报告](evidence/publishing-3-1/acceptance-report.md)
+- [Publishing 3.1 需求追溯](evidence/publishing-3-1/traceability.md)
 - [Wiki 三期发布档案](evidence/releases/wiki-phase-3-release-record.md)
 - [V2 交付档案](evidence/delivery/karpathy-wiki-delivery-v2.md)
 - [SonarQube 质量基线](evidence/quality/2026-11-27/sonar-baseline.md)
 - [SonarQube 修复验证](evidence/quality/2026-11-27/sonar-fix-verification.md)
 
-Publishing 原始测试输出、性能记录、axe JSON 和验收截图与其报告保存在同一目录。
+Publishing 原始测试输出、性能记录、axe JSON 和验收截图已按文档治理规则清理，仅保留验收报告与需求追溯。
 
 ## 资产、原型与机器契约
 
@@ -89,5 +79,5 @@ Publishing 原始测试输出、性能记录、axe JSON 和验收截图与其报
 
 - 目录使用小写英文；Markdown 使用 kebab-case，`README.md` 除外。
 - 版本写作 `v3-0`、`publishing-3-1`，日期写作 `2026-11-27`。
-- 同一主题的需求、设计、评审和验收分别归档，保持追溯关系，不按主题粗暴合并。
+- 同一主题的需求、设计和验收分别归档，保持追溯关系，不按主题粗暴合并。
 - 原始扫描日志、临时脚本、一次性提示词和过时状态快照不进入长期文档目录。

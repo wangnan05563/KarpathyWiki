@@ -338,7 +338,7 @@ cd ../wiki-harness && pnpm test           # Agent 引擎（node --test）
 - [交付文档（架构与模块清单）](docs/evidence/delivery/karpathy-wiki-delivery-v2.md)
 - [MCP 接口说明](docs/reference/mcp-interface.md)
 - [媒体服务配置](docs/guides/media-generation-config.md)
-- [数据清洗 SRS](docs/requirements/data-cleaning-srs.md) / [HLD](docs/design/data-cleaning-hld.md)
+- [数据清洗 SRS](docs/requirements/data-cleaning-v1-0-srs.md) / [HLD](docs/design/data-cleaning-hld.md)
 - [术语表](docs/glossary.md)
 
 ## 贡献指南

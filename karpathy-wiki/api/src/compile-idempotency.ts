@@ -3,7 +3,7 @@ import { compareCodeUnit } from './utils/code-unit-compare.js';
 
 // T03591 编译幂等：按「内容指纹」去重进行中的编译请求。
 //
-// 语义（接口口径见 docs/design/compile-retry-idempotency.md）：
+// 语义（接口口径见 docs/design/compile-retry-idempotency-design.md）：
 // - running：同一内容正在编译 → 不新建任务，路由回放当前进度快照
 // - done：已成功编译 → 由 CompileCache 回放原结果；本表只记标记
 // - failed：允许重置后重新执行（这正是「重试」入口）
@@ -93,7 +93,7 @@ export class CompileIdempotency {
   }
 }
 
-// 幂等 Key 生成规则（写进接口文档，改动需同步 docs/design/compile-retry-idempotency.md）：
+// 幂等 Key 生成规则（写进接口文档，改动需同步 docs/design/compile-retry-idempotency-design.md）：
 //   单文件：sha256(上传字节)            取前 32 位十六进制
 //   文本/URL：sha256(type + '\0' + 内容) 取前 32 位
 //   重试：sha256('retry' + '\0' + rawPath) 取前 32 位（rawPath 即存档文件的唯一标识）

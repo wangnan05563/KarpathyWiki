@@ -1832,7 +1832,7 @@ watch(
 | `frontend/src/components/message/ToolCallBlock.vue` | 工具状态、摘要、错误展示 | 60 |
 | `frontend/src/components/message/AnswerBlock.vue` | 打字机 + Markdown 节流 + 流光淡出 | 130 |
 | `frontend/test/chat-bubble.test.ts` | 状态机/协议/CSS 淡出守护单测（10 条） | 160 |
-| `docs/design/streaming-chat-bubbles.md` | 本文档 | — |
+| `docs/design/streaming-chat-bubbles-design.md` | 本文档 | — |
 
 ### B.2 验证命令与结果
 

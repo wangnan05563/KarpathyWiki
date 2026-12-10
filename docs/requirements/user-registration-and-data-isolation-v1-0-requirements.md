@@ -6,7 +6,7 @@
 | 编写日期 | 2026-08-05 |
 | 编写人 | wiki-code-dev |
 | 适用项目 | Karpathy AI + Obsidian 知识库（karpathy-wiki） |
-| 设计基线 | 现有认证子系统（`api/src/auth/*`、`api/src/routes/auth.ts`、`api/src/middleware/auth.ts`）、`docs/design/thread-memory-and-local-persistence.md`、前端 `frontend/src/stores/auth.ts` 与 `frontend/src/services/chatDb.ts` |
+| 设计基线 | 现有认证子系统（`api/src/auth/*`、`api/src/routes/auth.ts`、`api/src/middleware/auth.ts`）、`docs/design/thread-memory-and-local-persistence-design.md`、前端 `frontend/src/stores/auth.ts` 与 `frontend/src/services/chatDb.ts` |
 | 范围 | 完善用户注册模块，新增「基于用户名 + 密码的简易自助注册」，并明确「知识库共享、会话与个人信息本地化、注册用户之间数据隔离」的数据驻留与隔离模型 |
 | 修订记录 | v1.0.0 首版：明确自助注册、登录复用、数据隔离与本地存储约束，并解决与现有服务端线程存储机制的矛盾 |
 
@@ -51,7 +51,7 @@
 | 鉴权中间件 | `requireAuth` / `requireAdmin` | `api/src/middleware/auth.ts` |
 | 用户管理 | `POST /api/auth/users` 等，**仅管理员可创建用户** | `api/src/routes/auth.ts` |
 | 审计 | 登录 / 登出 / 用户管理写审计日志 | `api/src/auth/audit-log.ts` |
-| 问答会话存储 | **服务端**落盘 `data/threads/{threadId}/`（thread/session/memory） | `api/src/engine/thread-memory-store.ts`、`docs/design/thread-memory-and-local-persistence.md` |
+| 问答会话存储 | **服务端**落盘 `data/threads/{threadId}/`（thread/session/memory） | `api/src/engine/thread-memory-store.ts`、`docs/design/thread-memory-and-local-persistence-design.md` |
 | 前端本地缓存 | IndexedDB `chatDb`（conversations / attachments / preferences） | `frontend/src/services/chatDb.ts` |
 | 前端登录态 | token 存 localStorage，用户信息走 `/api/auth/me` 恢复 | `frontend/src/stores/auth.ts` |
 
@@ -112,7 +112,7 @@
 
 ### 2.3 关键设计决策（必须确认）
 
-本需求中「注册用户之间需具备数据隔离」与「会话内容不存储于服务器端，仅在本地维护」二者结合，推导出如下**本地优先（local-first）数据驻留模型**。该模型解决了与现有 `docs/design/thread-memory-and-local-persistence.md`（服务端线程存储）的矛盾：
+本需求中「注册用户之间需具备数据隔离」与「会话内容不存储于服务器端，仅在本地维护」二者结合，推导出如下**本地优先（local-first）数据驻留模型**。该模型解决了与现有 `docs/design/thread-memory-and-local-persistence-design.md`（服务端线程存储）的矛盾：
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -315,7 +315,7 @@
 | 前端·会话 | `frontend/src/stores/conversations.ts` | 所有读写注入/校验 `ownerId` |
 | 前端·页面 | `frontend/src/views/Register.vue`（新增）/`Login.vue`（扩展） | 注册/登录入口 |
 | 前端·侧栏 | `frontend/src/components/ConversationSidebar.vue` | 按 `ownerId` 展示 |
-| 文档 | `docs/design/thread-memory-and-local-persistence.md` | 标注「服务端会话存储」被本需求部分取代（会话本地化） |
+| 文档 | `docs/design/thread-memory-and-local-persistence-design.md` | 标注「服务端会话存储」被本需求部分取代（会话本地化） |
 
 ### 6.2 数据流（注册 → 会话本地化）
 

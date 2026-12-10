@@ -561,4 +561,4 @@ export interface QqSolution {
 
 ---
 
-文档结束。请配合 [REVIEW.md](../reviews/qq-ingest-srs-review.md) 评审报告一并审阅。
+文档结束。历史评审报告已按文档治理规则清理，不再随仓库提供。
