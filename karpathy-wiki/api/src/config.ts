@@ -539,6 +539,19 @@ export async function loadConfig(configPathOverride?: string): Promise<AppConfig
     const reason = err instanceof Error ? `${(err as NodeJS.ErrnoException).code ?? 'ERR'}: ${err.message}` : String(err);
     console.warn(`[配置] 读取失败，已回落默认配置：${currentPath}；原因=${reason}`);
     configSource = 'defaults-after-read-error';
+    // T06811：SEA 首装/卸载重装后新位置可能既无 config 也无旧配置。
+    // 此时 readFile 先失败，旧实现直接 return，bootstrapSeaConfig 永不执行，
+    // 结果既不落默认 config.json，也没有「未找到任何既有配置」日志。
+    // 仅对 ENOENT 且非测试 override 的场景补一次 bootstrap，避免覆盖无权限/损坏文件。
+    if (IS_SEA && !configPathOverride && (err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      const outcome = await writeSeaDefaultsIfNeeded(defaults);
+      if (outcome === 'migrated') {
+        const migrated = await loadConfig(configPathOverride);
+        configSource = 'migrated';
+        return migrated;
+      }
+      if (outcome === 'defaults' || outcome === 'exists') configSource = 'file';
+    }
     return cacheAndReturn(defaults);
   }
 
@@ -728,11 +741,12 @@ export async function restoreConfigFromBackup(configPathOverride?: string): Prom
 // SEA 首次运行：若用户数据目录尚无 config.json，先尝试从旧位置一次性迁移，再落默认配置。
 // 为什么只在 SEA：开发模式保持不自动生成文件的最小惊讶原则
 // 为什么写"干净默认"而非 merged：merged 已被 SEA rebase 成机器相关的绝对路径，固化进 config.json 会降低可移植性
-async function writeSeaDefaultsIfNeeded(merged: AppConfig): Promise<void> {
+async function writeSeaDefaultsIfNeeded(merged: AppConfig): Promise<SeaBootstrapOutcome | null> {
   try {
-    await bootstrapSeaConfig(merged, { configPath: API_CONFIG_PATH });
+    return await bootstrapSeaConfig(merged, { configPath: API_CONFIG_PATH });
   } catch {
     // 迁移/落盘失败不阻断启动，应用退化为内存默认值
+    return null;
   }
 }
 
