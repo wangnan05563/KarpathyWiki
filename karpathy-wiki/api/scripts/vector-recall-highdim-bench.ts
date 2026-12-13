@@ -1,0 +1,129 @@
+// T06812 高维向量召回复现脚本（手动运行，不纳入 vitest 常驻门禁）。
+//
+// 用途：不调用任何 embedding 服务，用固定种子合成向量验证「真实维度档」（1024/1536/2048/3072）
+// 在万级规模下的缓存预算、oversizeScans 与热查询 P50/P95。临时库落在 os.tmpdir()，用后即焚。
+//
+// 运行（在 karpathy-wiki/api 下）：
+//   DIM=3072 VECTORS=10400 SAMPLES=120 pnpm exec tsx scripts/vector-recall-highdim-bench.ts
+// Windows PowerShell：
+//   $env:DIM='3072'; $env:VECTORS='10400'; pnpm exec tsx scripts/vector-recall-highdim-bench.ts
+//
+// 口径提示：本机若有 qemu/Java 等持续负载，P95 会被调度尖峰放大；对比时应把进程固定到单核并提高优先级，
+// 或至少在相同负载下做 A/B，否则绝对值不可比。脚本输出 JSON，便于直接贴入证据文档。
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+  getIndexDb,
+  replacePageChunks,
+  savePageVectors,
+  vectorRecall,
+  closeIndexDb,
+  getVectorCacheStats,
+} from '../src/search/sqlite-index.js';
+
+const DIM = Number(process.env.DIM || 3072);
+const VECTORS = Number(process.env.VECTORS || 10400);
+const CHUNKS_PER_PAGE = 4;
+const PAGES = Math.ceil(VECTORS / CHUNKS_PER_PAGE);
+const MODEL = `bench-${DIM}`;
+const TOP_K = Number(process.env.TOP_K || 20);
+const SAMPLES = Number(process.env.SAMPLES || 120);
+const WARMUP = Number(process.env.WARMUP || 20);
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomVec(rng: () => number, dim: number): Float32Array {
+  const v = new Float32Array(dim);
+  for (let i = 0; i < dim; i++) v[i] = rng() * 2 - 1;
+  return v;
+}
+
+function p(values: number[], q: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
+}
+
+const dir = mkdtempSync(path.join(tmpdir(), 'kw-hidim-'));
+const rng = mulberry32(20261213);
+const tSeed = performance.now();
+try {
+  for (let i = 0; i < PAGES; i++) {
+    const pagePath = `bench-${DIM}/page-${i}.md`;
+    replacePageChunks(
+      dir,
+      pagePath,
+      Array.from({ length: CHUNKS_PER_PAGE }, (_, k) => ({
+        content: `高维压测页 ${i} 第 ${k} 节：真实维度下的缓存预算与延迟复测。`,
+        heading: `第 ${k} 节`,
+      })),
+    );
+    savePageVectors(
+      dir,
+      pagePath,
+      Array.from({ length: CHUNKS_PER_PAGE }, () => randomVec(rng, DIM)),
+      MODEL,
+    );
+  }
+  const seedMs = performance.now() - tSeed;
+  const dbBytes = statSync(path.join(dir, 'wiki-index.db')).size;
+  const q = randomVec(rng, DIM);
+
+  const tCold = performance.now();
+  vectorRecall(dir, q, TOP_K, MODEL);
+  const coldMs = performance.now() - tCold;
+
+  for (let i = 0; i < WARMUP; i++) vectorRecall(dir, q, TOP_K, MODEL);
+  const lat: number[] = [];
+  for (let i = 0; i < SAMPLES; i++) {
+    const t0 = performance.now();
+    vectorRecall(dir, q, TOP_K, MODEL);
+    lat.push(performance.now() - t0);
+  }
+  const stats = getVectorCacheStats();
+  const count = (
+    getIndexDb(dir).prepare('SELECT COUNT(*) AS n FROM chunk_vecs WHERE model = ? AND dim = ?').get(MODEL, DIM) as {
+      n: number;
+    }
+  ).n;
+  console.log(
+    JSON.stringify(
+      {
+        dim: DIM,
+        vectorsRequested: VECTORS,
+        vectorsInDb: count,
+        model: MODEL,
+        seedMs: Number(seedMs.toFixed(1)),
+        dbMB: Number((dbBytes / 1024 / 1024).toFixed(1)),
+        coldMs: Number(coldMs.toFixed(1)),
+        warmP50: Number(p(lat, 0.5).toFixed(1)),
+        warmP90: Number(p(lat, 0.9).toFixed(1)),
+        warmP95: Number(p(lat, 0.95).toFixed(1)),
+        warmP99: Number(p(lat, 0.99).toFixed(1)),
+        warmMax: Number(Math.max(...lat).toFixed(1)),
+        over100ms: lat.filter((x) => x >= 100).length,
+        samples: lat.length,
+        cacheBytes: stats.bytes,
+        cacheMB: Number((stats.bytes / 1024 / 1024).toFixed(2)),
+        budgetMB: Number((stats.budgetBytes / 1024 / 1024).toFixed(0)),
+        hits: stats.hits,
+        rebuilds: stats.rebuilds,
+        oversizeScans: stats.oversizeScans,
+        rssMB: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(0)),
+      },
+      null,
+      1,
+    ),
+  );
+} finally {
+  closeIndexDb();
+  rmSync(dir, { recursive: true, force: true });
+}
