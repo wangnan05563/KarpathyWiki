@@ -151,7 +151,8 @@ async function runTier(dim: number, label: string, latencyGateMs = 100): Promise
   const stats = getVectorCacheStats();
   const rssAfter = process.memoryUsage().rss;
   console.log(
-    `[T04069/${label}] 向量 ${stats.vectors} 条 缓存 ${(stats.bytes / 1024 / 1024).toFixed(1)}MB RSS ${(rssAfter / 1024 / 1024).toFixed(0)}MB(前 ${(rssBefore / 1024 / 1024).toFixed(0)}MB)\n` +
+    `[T04069/${label}] 向量 ${stats.vectors} 条 缓存 ${(stats.bytes / 1024 / 1024).toFixed(1)}MB 预算 ${(stats.budgetBytes / 1024 / 1024).toFixed(0)}MB RSS ${(rssAfter / 1024 / 1024).toFixed(0)}MB(前 ${(rssBefore / 1024 / 1024).toFixed(0)}MB) ` +
+      `hits=${stats.hits} rebuilds=${stats.rebuilds} oversizeScans=${stats.oversizeScans}\n` +
       `  缓存路径 冷重建=${cold.toFixed(1)}ms 热查询 P50=${p(warmLatencies, 0.5).toFixed(1)}ms P95=${p(warmLatencies, 0.95).toFixed(1)}ms max=${Math.max(...warmLatencies).toFixed(1)}ms\n` +
       `  暴力扫描 P50=${p(bruteLatencies, 0.5).toFixed(1)}ms P95=${p(bruteLatencies, 0.95).toFixed(1)}ms（本次采样 ${bruteLatencies.length} 次）` +
       `  门禁 热查询 P95 <${latencyGateMs ?? '∞（本档只断言相对退化与正确性）'}ms`,
@@ -165,7 +166,7 @@ async function runTier(dim: number, label: string, latencyGateMs = 100): Promise
   // 同一实现少做了两件事（不再全表反序列化 + 不再全表物化正文），不该更慢
   expect(p(bruteLatencies, 0.5)).toBeGreaterThanOrEqual(p(warmLatencies, 0.5) * 1.2);
 
-  // 验收 2：与暴力扫描 top-10 重合率 ≥90%（精确算法，实测应为 100%）
+  // 验收 2：与暴力扫描 top-10 重合率 ≥90%（默认精确路径实测 100%）
   let minOverlap = 1;
   for (const q of queries) {
     const fast = vectorRecall(dataDir, q, TOP_K, MODEL);
@@ -217,4 +218,23 @@ describe(`T04069 向量召回性能（${PAGES * CHUNKS_PER_PAGE} chunk × ${DIM}
     seedCorpus(dataDir, 1024, 'bench1024');
     await runTier(1024, 'dim1024', 200);
   }, BENCH_TIMEOUT_MS);
+
+  // T08799：1536/2048/3072 三档按需开启。造数分别为 61MB/81MB/122MB，3072 档全量造数约十几秒，
+  // 只在显式环境变量下跑；绝对值上限放宽到 400/600ms，避免把机器负载写成随机红。
+  // 真正的 100ms 验收口径在安静机器上用 scripts/vector-recall-highdim-bench.ts 人工复核；
+  // 这些档的常驻价值是咬住「流式退化」——关掉缓存时 3072 维暴力扫描 P50≈1.3s。
+  it.skipIf(!process.env.WIKI_VECTOR_BENCH_1536)('1536 维档：同口径复测', async () => {
+    seedCorpus(dataDir, 1536, 'bench1536');
+    await runTier(1536, 'dim1536', 400);
+  }, BENCH_TIMEOUT_MS);
+
+  it.skipIf(!process.env.WIKI_VECTOR_BENCH_2048)('2048 维档：同口径复测', async () => {
+    seedCorpus(dataDir, 2048, 'bench2048');
+    await runTier(2048, 'dim2048', 400);
+  }, BENCH_TIMEOUT_MS);
+
+  it.skipIf(!process.env.WIKI_VECTOR_BENCH_3072)('3072 维档：同口径复测', async () => {
+    seedCorpus(dataDir, 3072, 'bench3072');
+    await runTier(3072, 'dim3072', 600);
+  }, 600_000);
 });

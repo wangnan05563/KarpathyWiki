@@ -311,8 +311,9 @@ export function vectorRecall(
 // 仍走原来的整目录重建。增量不是第二套失效判据，只是重建的等价快路径。
 // 近似性：仍是精确余弦（不做 ANN 截断），与暴力扫描的结果逐条一致——T04069 验收要求
 // top-10 重合率 ≥90%，实测为 100%（见 bench 用例）。
-// 规模上界：缓存总量受 WIKI_VECTOR_CACHE_MAX_MB（默认 128MB）约束，超预算的这一次不缓存、
-// 直接逐行扫（结果一致，只是每次重新反序列化）——宁可不快，也不把常驻内存推到无上限。
+// 规模上界：缓存总量受 WIKI_VECTOR_CACHE_MAX_MB 约束，未显式设置时按库内 dim×count 自动估算
+// （默认 128MB 起步，最高 512MB；T08799）。超预算的这一次不缓存、直接逐行扫（结果一致，
+// 只是每次重新反序列化）——宁可不快，也不把常驻内存推到无上限。
 
 /** 一行向量记录（冷路径取数形状；正文不在这里取，见 attachChunkContents） */
 interface VectorRow {
@@ -347,6 +348,8 @@ interface DirVectorCache {
   gen: number;
   /** 该目录已缓存的向量字节数（用于总量记账） */
   bytes: number;
+  /** 该目录当前生效的缓存预算（T08799：env 未显式设置时按库内需求自动估算） */
+  budgetBytes: number;
   /** key = `${model ?? ''}\0${dim}`：不同模型/不同维度是不可比的两套向量空间 */
   matrices: Map<string, VectorMatrix>;
   /** T04186：自 gen 之后本进程改动过向量的页面（集合即可，追加次序由 rowid 决定）。 */
@@ -373,20 +376,75 @@ const VEC_BLOCK_ROWS = 256;
 const VEC_IN_BATCH_SIZE = 999;
 
 const DEFAULT_VECTOR_CACHE_MB = 128;
+/** 自动预算上限：再高就不是「缓存」而是把个人机内存当向量库用；超出仍走流式退路并告警。 */
+const MAX_AUTO_VECTOR_CACHE_MB = 512;
+/** 需求上浮系数：矩阵外还有页面路径、Map/数组头与临时分配，按 25% 留余量。 */
+const AUTO_VECTOR_CACHE_HEADROOM = 1.25;
 const vectorCaches = new Map<string, DirVectorCache>();
 let cachedVectorBytes = 0;
 const vectorCacheCounters = { hits: 0, rebuilds: 0, oversizeScans: 0, incrementalPages: 0 };
+/** 同一目录/同一预算只告警一次，避免每次查询刷日志 */
+const autoBudgetWarned = new Map<string, number>();
 
 function vectorCacheEnabled(): boolean {
   // 关掉缓存即可与改造前逐行对照（单改动 A/B 归因用），不改变结果只改变快慢
   return process.env.WIKI_VECTOR_CACHE !== '0';
 }
 
-function vectorCacheBudgetBytes(): number {
+/** 显式配置优先；未配置返回 null，交给自动估算。0 是合法值（强制不缓存）。 */
+function envVectorCacheBudgetBytes(): number | null {
   const raw = process.env.WIKI_VECTOR_CACHE_MAX_MB;
-  if (raw === undefined || raw === '') return DEFAULT_VECTOR_CACHE_MB * 1024 * 1024;
+  if (raw === undefined || raw === '') return null;
   const mb = Number(raw);
-  return Number.isFinite(mb) && mb >= 0 ? Math.floor(mb) * 1024 * 1024 : DEFAULT_VECTOR_CACHE_MB * 1024 * 1024;
+  return Number.isFinite(mb) && mb >= 0 ? Math.floor(mb) * 1024 * 1024 : null;
+}
+
+/** 按库内实际 dim×count 估算「全部向量常驻」需要的字节数。
+ *  单条口径与 bytesPerVector 一致（float32 本体 + float64 范数 + int32 分块号），
+ *  另加 12 bytes 的页面路径/矩阵头摊销；只读聚合，不碰 BLOB。 */
+function estimateVectorCacheDemandBytes(dataDir: string): number {
+  try {
+    const d = getIndexDb(dataDir);
+    const rows = d.prepare('SELECT dim, COUNT(*) AS n FROM chunk_vecs GROUP BY dim').all() as Array<{ dim: number; n: number }>;
+    let total = 0;
+    for (const row of rows) {
+      if (!Number.isFinite(row.dim) || row.dim <= 0 || row.n <= 0) continue;
+      total += row.n * (row.dim * 4 + 12);
+    }
+    return total;
+  } catch {
+    // 库尚未建表/正在迁移：按默认预算走，不影响查询
+    return 0;
+  }
+}
+
+/** 自动预算：默认 128MB 起步，按需求×1.25 向上取整到 MB，最高 512MB。
+ *  3072 维 × 20,800 条约需 255.8MB，×1.25≈320MB，可整目录缓存；
+ *  超过 512MB 的库仍会流式退化，此时告警提示用户显式设置更大的值。 */
+function autoVectorCacheBudgetBytes(dataDir: string): number {
+  const base = DEFAULT_VECTOR_CACHE_MB * 1024 * 1024;
+  const demand = estimateVectorCacheDemandBytes(dataDir);
+  if (demand <= base) return base;
+  const mb = Math.ceil((demand * AUTO_VECTOR_CACHE_HEADROOM) / (1024 * 1024));
+  const budget = Math.min(Math.max(DEFAULT_VECTOR_CACHE_MB, mb), MAX_AUTO_VECTOR_CACHE_MB) * 1024 * 1024;
+  if (autoBudgetWarned.get(dataDir) !== budget) {
+    autoBudgetWarned.set(dataDir, budget);
+    const demandMb = (demand / (1024 * 1024)).toFixed(1);
+    console.warn(
+      `[vector-cache] 自动预算 ${budget / (1024 * 1024)}MB（库内需求 ${demandMb}MB，默认 ${DEFAULT_VECTOR_CACHE_MB}MB）` +
+        (demand * AUTO_VECTOR_CACHE_HEADROOM > budget ? '；已到自动上限，超出部分仍走流式扫描' : ''),
+    );
+  }
+  return budget;
+}
+
+/** 取某目录的预算：显式 env 永远优先；否则用目录创建/换代时算好的自动值。 */
+function vectorCacheBudgetBytes(dataDir?: string): number {
+  const env = envVectorCacheBudgetBytes();
+  if (env !== null) return env;
+  if (!dataDir) return DEFAULT_VECTOR_CACHE_MB * 1024 * 1024;
+  const dir = vectorCaches.get(dataDir);
+  return dir ? dir.budgetBytes : autoVectorCacheBudgetBytes(dataDir);
 }
 
 /** 丢弃某目录的向量缓存（代号变化 / 连接释放） */
@@ -401,6 +459,7 @@ function dropDirCache(dataDir: string): void {
 export function resetVectorCache(): void {
   vectorCaches.clear();
   cachedVectorBytes = 0;
+  autoBudgetWarned.clear();
   vectorCacheCounters.hits = 0;
   vectorCacheCounters.rebuilds = 0;
   vectorCacheCounters.oversizeScans = 0;
@@ -421,16 +480,20 @@ export function getVectorCacheStats(): {
 } {
   let matrices = 0;
   let vectors = 0;
+  const envBudget = envVectorCacheBudgetBytes();
+  let budgetBytes = envBudget ?? DEFAULT_VECTOR_CACHE_MB * 1024 * 1024;
   for (const dir of vectorCaches.values()) {
     matrices += dir.matrices.size;
     for (const m of dir.matrices.values()) vectors += m.count;
+    // 多目录时报告最大值，保证 bytes <= budgetBytes 的全局观测仍成立；显式 env 永远优先
+    if (envBudget === null) budgetBytes = Math.max(budgetBytes, dir.budgetBytes);
   }
   return {
     dirs: vectorCaches.size,
     matrices,
     vectors,
     bytes: cachedVectorBytes,
-    budgetBytes: vectorCacheBudgetBytes(),
+    budgetBytes,
     hits: vectorCacheCounters.hits,
     rebuilds: vectorCacheCounters.rebuilds,
     oversizeScans: vectorCacheCounters.oversizeScans,
@@ -759,7 +822,7 @@ function applyPendingVecOps(d: SyncDb, dir: DirVectorCache, gen: number): boolea
     projectedDelta += (matrix.count - dropped + adds.length) * bytesPerVector(dim) - matrix.bytes;
     if (dropped > 0 || adds.length > 0) plans.push({ key, matrix, dim, dropped, adds });
   }
-  if (cachedVectorBytes + projectedDelta > vectorCacheBudgetBytes()) return false;
+  if (cachedVectorBytes + projectedDelta > (envVectorCacheBudgetBytes() ?? dir.budgetBytes)) return false;
   for (const p of plans) {
     const next = reshapeMatrix(p.matrix, pages, p.adds, p.dropped, dir.pendingOverflow);
     dir.bytes += next.bytes - p.matrix.bytes;
@@ -774,8 +837,122 @@ function applyPendingVecOps(d: SyncDb, dir: DirVectorCache, gen: number): boolea
   return true;
 }
 
+/** 高维精确打分的门槛：2048 维以下仍走逐维循环，保持小规模逐条测试的精确相等口径；
+ *  高维走 4 路累加 + limit 小顶堆。候选剪枝（前缀粗排）在 T08799 里评估过，但合成随机向量
+ *  top-10 最低只有 90%，且加速不稳定，因此不作为默认路径发布。 */
+const VECTOR_UNROLL_MIN_DIM = 2048;
+const VECTOR_UNROLL_MIN_COUNT = 4096;
+
+function vectorUnrollEnabled(): boolean {
+  return process.env.WIKI_VECTOR_UNROLL !== '0';
+}
+
+function isWorse(scoreA: number, idxA: number, scoreB: number, idxB: number): boolean {
+  return scoreA < scoreB || (scoreA === scoreB && idxA > idxB);
+}
+
+/** 大小为 K 的「最差在根」小顶堆：根是当前候选集里最该被淘汰的那条 */
+function heapPush(heapScores: Float64Array, heapIdx: Int32Array, size: number, score: number, idx: number): number {
+  let at = size;
+  heapScores[at] = score;
+  heapIdx[at] = idx;
+  while (at > 0) {
+    const parent = (at - 1) >> 1;
+    if (!isWorse(heapScores[at], heapIdx[at], heapScores[parent], heapIdx[parent])) break;
+    const ts = heapScores[at];
+    const ti = heapIdx[at];
+    heapScores[at] = heapScores[parent];
+    heapIdx[at] = heapIdx[parent];
+    heapScores[parent] = ts;
+    heapIdx[parent] = ti;
+    at = parent;
+  }
+  return size + 1;
+}
+
+function heapReplaceRoot(heapScores: Float64Array, heapIdx: Int32Array, size: number, score: number, idx: number): void {
+  heapScores[0] = score;
+  heapIdx[0] = idx;
+  let at = 0;
+  for (;;) {
+    const left = at * 2 + 1;
+    if (left >= size) break;
+    const right = left + 1;
+    let worse = left;
+    if (right < size && isWorse(heapScores[right], heapIdx[right], heapScores[left], heapIdx[left])) worse = right;
+    if (!isWorse(heapScores[worse], heapIdx[worse], heapScores[at], heapIdx[at])) break;
+    const ts = heapScores[at];
+    const ti = heapIdx[at];
+    heapScores[at] = heapScores[worse];
+    heapIdx[at] = heapIdx[worse];
+    heapScores[worse] = ts;
+    heapIdx[worse] = ti;
+    at = worse;
+  }
+}
+
+/** 高维精排的临时缓冲：查询同步执行，复用同一组数组可避免每次查询给 limit 条候选各建对象。
+ *  只增不减；进程生命周期内最多占几 KB。 */
+let exactHeapScores = new Float64Array(0);
+let exactHeapIdx = new Int32Array(0);
+
+function ensureExactScratch(limit: number): void {
+  if (exactHeapScores.length < limit) {
+    exactHeapScores = new Float64Array(limit);
+    exactHeapIdx = new Int32Array(limit);
+  }
+}
+
+/** 高维精确打分的默认快路径（T08799）：4 路累加拆开点积的依赖链，并按 limit 维护小顶堆，
+ *  不预生成 count 个候选对象。数学口径仍是完整余弦，只是浮点求和顺序与逐维循环不同；
+ *  小维度不走这里，逐条测试的精确相等口径不受影响。 */
+function scoreMatrixUnrolled(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] {
+  const dim = m.dim;
+  const data = m.data;
+  const norms = m.norms;
+  ensureExactScratch(limit);
+  let qs = 0;
+  for (let k = 0; k < dim; k++) qs += queryVec[k] * queryVec[k];
+  const qNorm = Math.sqrt(qs);
+  let exactSize = 0;
+  const end4 = dim - (dim % 4);
+  for (let i = 0; i < m.count; i++) {
+    const off = i * dim;
+    let s0 = 0;
+    let s1 = 0;
+    let s2 = 0;
+    let s3 = 0;
+    for (let k = 0; k < end4; k += 4) {
+      s0 += queryVec[k] * data[off + k];
+      s1 += queryVec[k + 1] * data[off + k + 1];
+      s2 += queryVec[k + 2] * data[off + k + 2];
+      s3 += queryVec[k + 3] * data[off + k + 3];
+    }
+    let dot = (s0 + s1) + (s2 + s3);
+    for (let k = end4; k < dim; k++) dot += queryVec[k] * data[off + k];
+    const vNorm = norms[i];
+    const similarity = qNorm > 0 && vNorm > 0 ? dot / (qNorm * vNorm) : 0;
+    if (exactSize < limit) {
+      exactSize = heapPush(exactHeapScores, exactHeapIdx, exactSize, similarity, i);
+    } else if (similarity > exactHeapScores[0] || (similarity === exactHeapScores[0] && i < exactHeapIdx[0])) {
+      heapReplaceRoot(exactHeapScores, exactHeapIdx, exactSize, similarity, i);
+    }
+  }
+  if (exactSize === 0) return [];
+  const order = Array.from({ length: exactSize }, (_, j) => j);
+  order.sort((a, b) => exactHeapScores[b] - exactHeapScores[a] || exactHeapIdx[a] - exactHeapIdx[b]);
+  return order.map((j) => ({
+    pagePath: m.pagePaths[exactHeapIdx[j]],
+    chunkIndex: m.chunkIndexes[exactHeapIdx[j]],
+    similarity: exactHeapScores[j],
+  }));
+}
+
 /** 对已缓存矩阵做全量精确打分（O(count × dim)，无 SQL、无正文） */
 function scoreMatrix(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] {
+  if (vectorUnrollEnabled() && m.dim >= VECTOR_UNROLL_MIN_DIM && m.count >= VECTOR_UNROLL_MIN_COUNT) {
+    return scoreMatrixUnrolled(m, queryVec, limit);
+  }
   const top: VectorCandidate[] = [];
   const dim = m.dim;
   let qs = 0;
@@ -834,6 +1011,8 @@ function recallCandidates(
   const gen = readVecGen(d);
   let dir = vectorCaches.get(dataDir);
   if (dir && dir.gen !== gen) {
+    // 换代后向量规模可能变了：先按新库重算自动预算，再决定增量/重建/流式
+    dir.budgetBytes = envVectorCacheBudgetBytes() ?? autoVectorCacheBudgetBytes(dataDir);
     // T04186：先看本进程记得住账否——补算期只改过几页时增量同步即可；
     // 账对不上（旁路裸写、批量已弃账）仍整目录重建，不猜哪一份还新
     if (!applyPendingVecOps(d, dir, gen)) {
@@ -842,7 +1021,15 @@ function recallCandidates(
     }
   }
   if (!dir) {
-    dir = { gen, bytes: 0, matrices: new Map<string, VectorMatrix>(), pendingPages: new Set<string>(), pendingOverflow: false, expectGen: gen };
+    dir = {
+      gen,
+      bytes: 0,
+      budgetBytes: envVectorCacheBudgetBytes() ?? autoVectorCacheBudgetBytes(dataDir),
+      matrices: new Map<string, VectorMatrix>(),
+      pendingPages: new Set<string>(),
+      pendingOverflow: false,
+      expectGen: gen,
+    };
     vectorCaches.set(dataDir, dir);
   }
   const key = `${model ?? ''}\u0000${queryVec.length}`;
@@ -853,7 +1040,8 @@ function recallCandidates(
   }
   // 先按行数估算内存再决定缓不缓存：超预算就不读矩阵，逐行扫过去打分（结果一致，只是每次都这样）
   const estimatedBytes = countVectorsForRecall(d, model, queryVec.length) * bytesPerVector(queryVec.length);
-  if (cachedVectorBytes + estimatedBytes > vectorCacheBudgetBytes()) {
+  const budgetBytes = envVectorCacheBudgetBytes() ?? dir.budgetBytes;
+  if (cachedVectorBytes + estimatedBytes > budgetBytes) {
     vectorCacheCounters.oversizeScans++;
     return scoreRows(d.prepare(sql).iterate(...params) as unknown as Iterable<VectorRow>, queryVec, limit);
   }

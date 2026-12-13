@@ -52,6 +52,44 @@ function p(values: number[], q: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
 }
 
+/** 与常驻门禁同一份暴力扫描口径：只用于 VERIFY=1 时核对剪枝后的 top-K 重合率 */
+function bruteForceRecall(dir: string, queryVec: Float32Array, limit: number, model: string) {
+  const d = getIndexDb(dir);
+  const rows = d.prepare(
+    `SELECT c.page_path, c.chunk_index, v.vec, v.dim
+     FROM chunk_vecs v JOIN chunks c ON c.page_path = v.page_path AND c.chunk_index = v.chunk_index
+     WHERE v.model = ?`,
+  ).all(model) as Array<{ page_path: string; chunk_index: number; vec: Buffer; dim: number }>;
+  const dim = queryVec.length;
+  let qs = 0;
+  for (let k = 0; k < dim; k++) qs += queryVec[k] * queryVec[k];
+  const qNorm = Math.sqrt(qs);
+  return rows
+    .filter((r) => r.dim === dim && r.vec.byteLength >= dim * 4)
+    .map((r) => {
+      const v = new Float32Array(r.vec.buffer, r.vec.byteOffset, dim);
+      let dot = 0;
+      let vs = 0;
+      for (let k = 0; k < dim; k++) {
+        dot += queryVec[k] * v[k];
+        vs += v[k] * v[k];
+      }
+      const vNorm = Math.sqrt(vs);
+      return {
+        pagePath: r.page_path,
+        chunkIndex: r.chunk_index,
+        similarity: qNorm > 0 && vNorm > 0 ? dot / (qNorm * vNorm) : 0,
+      };
+    })
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, limit);
+}
+
+function overlapRate(a: Array<{ pagePath: string; chunkIndex: number }>, b: Array<{ pagePath: string; chunkIndex: number }>): number {
+  const keys = new Set(b.map((x) => `${x.pagePath}#${x.chunkIndex}`));
+  return a.slice(0, TOP_K).filter((x) => keys.has(`${x.pagePath}#${x.chunkIndex}`)).length / Math.min(TOP_K, a.length);
+}
+
 const dir = mkdtempSync(path.join(tmpdir(), 'kw-hidim-'));
 const rng = mulberry32(20261213);
 const tSeed = performance.now();
@@ -81,12 +119,27 @@ try {
   vectorRecall(dir, q, TOP_K, MODEL);
   const coldMs = performance.now() - tCold;
 
-  for (let i = 0; i < WARMUP; i++) vectorRecall(dir, q, TOP_K, MODEL);
-  const lat: number[] = [];
-  for (let i = 0; i < SAMPLES; i++) {
-    const t0 = performance.now();
-    vectorRecall(dir, q, TOP_K, MODEL);
-    lat.push(performance.now() - t0);
+  const measure = (warmup: number, samples: number): number[] => {
+    for (let i = 0; i < warmup; i++) vectorRecall(dir, q, TOP_K, MODEL);
+    const out: number[] = [];
+    for (let i = 0; i < samples; i++) {
+      const t0 = performance.now();
+      vectorRecall(dir, q, TOP_K, MODEL);
+      out.push(performance.now() - t0);
+    }
+    return out;
+  };
+  const lat = measure(WARMUP, SAMPLES);
+  let ab: { unrolled: { p50: number; p95: number }; exact: { p50: number; p95: number } } | null = null;
+  if (process.env.AB === '1') {
+    // 同一份矩阵上先后跑两条打分路径，避免两次造数/两次进程负载造成的不可比
+    process.env.WIKI_VECTOR_UNROLL = '0';
+    const exactLat = measure(WARMUP, SAMPLES);
+    delete process.env.WIKI_VECTOR_UNROLL;
+    ab = {
+      unrolled: { p50: Number(p(lat, 0.5).toFixed(1)), p95: Number(p(lat, 0.95).toFixed(1)) },
+      exact: { p50: Number(p(exactLat, 0.5).toFixed(1)), p95: Number(p(exactLat, 0.95).toFixed(1)) },
+    };
   }
   const stats = getVectorCacheStats();
   const count = (
@@ -94,6 +147,16 @@ try {
       n: number;
     }
   ).n;
+  let verifyMinOverlap: number | null = null;
+  if (process.env.VERIFY === '1') {
+    const verifyQueries = [q, randomVec(rng, DIM), randomVec(rng, DIM)];
+    verifyMinOverlap = 1;
+    for (const vq of verifyQueries) {
+      const fast = vectorRecall(dir, vq, TOP_K, MODEL);
+      const slow = bruteForceRecall(dir, vq, TOP_K, MODEL);
+      verifyMinOverlap = Math.min(verifyMinOverlap, overlapRate(fast, slow));
+    }
+  }
   console.log(
     JSON.stringify(
       {
@@ -117,6 +180,8 @@ try {
         hits: stats.hits,
         rebuilds: stats.rebuilds,
         oversizeScans: stats.oversizeScans,
+        verifyMinOverlap,
+        ab,
         rssMB: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(0)),
       },
       null,

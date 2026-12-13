@@ -217,8 +217,18 @@ describe('三条退路的结果口径与缓存路径一致（T04069）', () => {
     expect(second).toEqual(first);
     const stats = getVectorCacheStats();
     expect(stats.bytes).toBe(0);
+    expect(stats.budgetBytes).toBe(0);
     expect(stats.oversizeScans).toBe(2);
     expect(stats.rebuilds).toBe(0);
+  });
+
+  it('小库默认 128MB，显式 WIKI_VECTOR_CACHE_MAX_MB 优先（T08799 预算口径）', () => {
+    const dataDir = freshDir();
+    seedPage(dataDir, 'concepts/a.md', 'A', [Q]);
+    vectorRecall(dataDir, Q, 10);
+    expect(getVectorCacheStats().budgetBytes).toBe(128 * 1024 * 1024);
+    process.env.WIKI_VECTOR_CACHE_MAX_MB = '64';
+    expect(getVectorCacheStats().budgetBytes).toBe(64 * 1024 * 1024);
   });
 
   it('维度与查询向量不同的行不参与（与旧 dim 过滤同口径）', () => {
