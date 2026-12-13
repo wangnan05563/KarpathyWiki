@@ -120,3 +120,24 @@ pnpm exec tsx scripts/vector-recall-highdim-bench.ts
 - worker 池是进程级固定 6 线程；多实例/多用户同时查询会争抢 CPU，延迟上限取决于机器核数与负载。
 - 高负载下 worker 初始化可能超过 10s；已加 30s 重试，但首次查询仍可能走一次单线程回退。
 - 2 万条档的 P95 在重负载下可到 126ms，未承诺 100ms；1 万条档的 100ms 目标已达成。
+
+## 10. 复审修订（2026-12-14）
+
+> 本节记录本文件结论之后的一轮代码复审与全量修复；第 1~9 节保留为当时实测记录，数据未改写。
+
+- **H1 初始化不再阻塞请求**：`VectorWorkerPool` 改为三态（initializing/ready/failed），就绪在后台 20ms 轮询；
+  首个高维查询直接走单线程 4 路，不再在请求线程里 `Atomics.wait` 最多 10s；失败仍 30s 冷却重试。
+- **H2 峰值口径**：矩阵新增 `capacity`（尾部 12.5% + 64 行预留），增量追加大多就地写、零分配；
+  必须重分配时按「旧矩阵 + 新矩阵同时存活」校验预算，不再只比增量差（3072×20,800 档原峰值约 488MB）。
+- **H3 超时上限**：单次并行等待默认 `min(1500, max(200, 8ms/百万点积))`，env 覆盖最高 5s；
+  原公式在 2048 维 × 6.5 万条可给到 10.7s 的同步阻塞。
+- **M1 三态返回**：`score()` 用 ok/unsupported/failed 区分「参数不适合并行」与「池坏了」，
+  limit > 64 不再每 30s 误杀一次线程池。
+- **M2/M3 SEA 首装**：bootstrap 成功后统一回读配置（走 `anchorConfigPaths` 定根），
+  不再返回未定根的内存默认值；`exists` 分支也不再缓存默认值 5 分钟。
+- **M4 预算按目录**：缓存准入与增量校验改用 `dir.bytes`，多 vault 不再互相挤压。
+- **M5 可测试性**：`WIKI_VECTOR_UNROLL_MIN_DIM/COUNT` 可注入，新增 4 维小矩阵并行用例（含同分并列、limit > 64）。
+- **M6/M7**：语义路失败按原因告警一次；`WIKI_VECTOR_CACHE_MAX_MB` 夹到 0 或 1~2048MB。
+- **其它**：`unrolledDot4` 由主线程与 worker 共用同一份源码；worker 消息显式传 byteOffset/length；
+  预算告警记录随目录释放清理；压测脚本 A/B 改为三路径交替采样，输出字段 `verifyExact` 更名
+  `verifyConsistent`（语义为 1e-5 容差内逐条一致）。

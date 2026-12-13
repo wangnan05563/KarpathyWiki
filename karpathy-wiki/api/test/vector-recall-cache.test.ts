@@ -17,6 +17,7 @@ import {
   vectorRecall,
   closeIndexDb,
   getVectorCacheStats,
+  getVectorParallelStatus,
 } from '../src/search/sqlite-index.js';
 
 const createdDirs: string[] = [];
@@ -344,5 +345,70 @@ describe('向量取数不再物化全表正文（T04069 防退化守卫）', () 
     expect(directGenSql, '代号只能经 readVecGen 读，别处再写一份 SELECT 就是第二套脏标记').toBe(1);
     expect(SRC).toMatch(/CREATE TRIGGER IF NOT EXISTS vec_gen_ad AFTER DELETE ON chunk_vecs/);
     expect(SRC).toMatch(/CREATE TRIGGER IF NOT EXISTS vec_gen_au AFTER UPDATE ON chunk_vecs/);
+  });
+});
+
+describe('并行打分路径（T08819 复审：阈值可注入 + 三态语义）', () => {
+  const PARALLEL_ENV = [
+    'WIKI_VECTOR_PARALLEL',
+    'WIKI_VECTOR_WORKERS',
+    'WIKI_VECTOR_UNROLL_MIN_DIM',
+    'WIKI_VECTOR_UNROLL_MIN_COUNT',
+    // singleFork 下进程级 env 会跨文件留存：预算用例改过的值必须还原，否则会污染其它文件的 bytes/budget 断言
+    'WIKI_VECTOR_CACHE_MAX_MB',
+  ];
+  afterEach(() => {
+    for (const key of PARALLEL_ENV) delete (process.env as Record<string, string | undefined>)[key];
+  });
+
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  /** 池是异步预热的（H1）：等它就绪，别把「预热没赶上」误判成并行算错 */
+  async function waitParallelReady(timeoutMs = 5000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (getVectorParallelStatus() === 'ready') return true;
+      await sleep(20);
+    }
+    return false;
+  }
+
+  /** 并列名次与相似度一致性：4 路累加改了浮点求和顺序，similarity 不再逐位相等（容差 1e-6）。 */
+  function expectSameRanking(actual: Hit[], expected: Hit[]): void {
+    expect(actual.map((h) => `${h.pagePath}#${h.chunkIndex}`)).toEqual(expected.map((h) => `${h.pagePath}#${h.chunkIndex}`));
+    for (let i = 0; i < expected.length; i++) expect(actual[i].similarity).toBeCloseTo(expected[i].similarity, 6);
+  }
+
+  it('小矩阵也能进并行分支：结果与暴力扫描逐条一致（含同分并列）', async () => {
+    const dataDir = freshDir();
+    const q = new Float32Array([1, 0, 0, 0]);
+    // a 与 b 向量完全相同：锁住「同分取行序靠前」，并行分片归并后也不能变
+    seedPage(dataDir, 'concepts/a.md', 'A', [new Float32Array([1, 0, 0, 0])]);
+    seedPage(dataDir, 'concepts/b.md', 'B', [new Float32Array([1, 0, 0, 0])]);
+    seedPage(dataDir, 'concepts/c.md', 'C', [new Float32Array([0.6, 0.8, 0, 0])]);
+    seedPage(dataDir, 'concepts/d.md', 'D', [new Float32Array([0, 1, 0, 0])]);
+
+    // 阈值注入：4 维 / 2 条就进高维路径，让 CI 也能覆盖 worker 分片（默认 2048/4096 永远进不去）
+    process.env.WIKI_VECTOR_UNROLL_MIN_DIM = '4';
+    process.env.WIKI_VECTOR_UNROLL_MIN_COUNT = '2';
+    process.env.WIKI_VECTOR_PARALLEL = '1';
+    process.env.WIKI_VECTOR_WORKERS = '2';
+
+    vectorRecall(dataDir, q, 3); // 首次查询同时触发池创建
+    expect(await waitParallelReady()).toBe(true);
+    const parallel = vectorRecall(dataDir, q, 3);
+    expectSameRanking(parallel, bruteForceRecall(dataDir, q, 3));
+    expect(parallel.map((h) => h.pagePath)).toEqual(['concepts/a.md', 'concepts/b.md', 'concepts/c.md']);
+
+    // limit > 64 走 unsupported（单线程 4 路），不得连带销毁线程池
+    const wide = vectorRecall(dataDir, q, 100);
+    expectSameRanking(wide, bruteForceRecall(dataDir, q, 100));
+    expect(getVectorParallelStatus()).toBe('ready');
+  });
+
+  it('预算 env 夹到合法区间：0.5 不静默变 0，1e9 不越界', () => {
+    process.env.WIKI_VECTOR_CACHE_MAX_MB = '0.5';
+    expect(getVectorCacheStats().budgetBytes).toBe(1024 * 1024);
+    process.env.WIKI_VECTOR_CACHE_MAX_MB = '1000000000';
+    expect(getVectorCacheStats().budgetBytes).toBe(2048 * 1024 * 1024);
   });
 });

@@ -340,6 +340,8 @@ export function getConfigPath(options: ConfigPathOptions = {}): string {
 // 与「读失败后静默回落默认值」。'migrated' 预留给 legacy 一次性迁移（T04555）。
 export type ConfigSource = 'file' | 'defaults-after-read-error' | 'defaults-after-parse-error' | 'migrated';
 let configSource: ConfigSource = 'file';
+/** SEA 首装只 bootstrap 一次：写盘后仍读不到（权限/竞态）就退内存默认值，不再递归重试。 */
+let seaBootstrapAttempted = false;
 
 export function getConfigSource(): ConfigSource {
   return configSource;
@@ -534,23 +536,33 @@ export async function loadConfig(configPathOverride?: string): Promise<AppConfig
   try {
     raw = await fs.readFile(currentPath, 'utf8');
   } catch (err) {
-    // T04556：读取失败回落默认值必须可观测——此前零日志，用户只看到「配置丢了」。
-    // 此刻 logger 可能尚未初始化（index.ts 的 setupLoggerStream 晚于 loadConfig），只能用 console。
-    const reason = err instanceof Error ? `${(err as NodeJS.ErrnoException).code ?? 'ERR'}: ${err.message}` : String(err);
-    console.warn(`[配置] 读取失败，已回落默认配置：${currentPath}；原因=${reason}`);
+    const errCode = (err as NodeJS.ErrnoException)?.code;
+    const reason = err instanceof Error ? `${errCode ?? 'ERR'}: ${err.message}` : String(err);
+    // ENOENT 且非测试 override 的场景交给下面的 bootstrap：那里会落/迁移配置并打一条更准确的日志，
+    // 这里再打「已回落默认配置」只会与随后的「已生成默认配置」互相矛盾。
+    const isSeaFirstBoot = IS_SEA && !configPathOverride && errCode === 'ENOENT';
+    if (!isSeaFirstBoot) {
+      // T04556：读取失败回落默认值必须可观测——此前零日志，用户只看到「配置丢了」。
+      // 此刻 logger 可能尚未初始化（index.ts 的 setupLoggerStream 晚于 loadConfig），只能用 console。
+      console.warn(`[配置] 读取失败，已回落默认配置：${currentPath}；原因=${reason}`);
+    }
     configSource = 'defaults-after-read-error';
     // T06811：SEA 首装/卸载重装后新位置可能既无 config 也无旧配置。
     // 此时 readFile 先失败，旧实现直接 return，bootstrapSeaConfig 永不执行，
     // 结果既不落默认 config.json，也没有「未找到任何既有配置」日志。
     // 仅对 ENOENT 且非测试 override 的场景补一次 bootstrap，避免覆盖无权限/损坏文件。
-    if (IS_SEA && !configPathOverride && (err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+    if (isSeaFirstBoot && !seaBootstrapAttempted) {
+      seaBootstrapAttempted = true;
       const outcome = await writeSeaDefaultsIfNeeded(defaults);
-      if (outcome === 'migrated') {
-        const migrated = await loadConfig(configPathOverride);
-        configSource = 'migrated';
-        return migrated;
+      if (outcome) {
+        // 统一回读，不能在首启会话里直接返回内存默认值（M2/M3）：
+        // defaults 没走 anchorConfigPaths，SEA 下 vaultPath 等相对路径会按 exe 目录展开，
+        // 用户首启写入的笔记在下次启动（走定根分支）后看起来「消失」。
+        const reloaded = await loadConfig(configPathOverride);
+        // 回读会把 configSource 置成 'file'：迁移来源要保留，供 GET /api/config 区分
+        configSource = outcome === 'migrated' ? 'migrated' : 'file';
+        return reloaded;
       }
-      if (outcome === 'defaults' || outcome === 'exists') configSource = 'file';
     }
     return cacheAndReturn(defaults);
   }

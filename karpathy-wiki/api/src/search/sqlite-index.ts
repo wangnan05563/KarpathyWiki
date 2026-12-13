@@ -298,6 +298,18 @@ export function vectorRecall(
   return attachChunkContents(d, top);
 }
 
+const vectorPathFailureWarned = new Set<string>();
+
+/** 语义路失败留一条可观测记录（按原因去重）。SAB 分配失败、worker 初始化、预算越界这些
+ *  新增失败面都从这里过，别再重演「一行坏数据/一次分配失败把整条语义路静默关掉」。 */
+export function warnVectorRecallFailure(err: unknown): void {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  const reason = err instanceof Error ? `${code ?? err.name}: ${err.message}` : String(err);
+  if (vectorPathFailureWarned.has(reason)) return;
+  vectorPathFailureWarned.add(reason);
+  console.warn(`[vector-recall] 语义路已跳过（关键词路兜底）：${reason}`);
+}
+
 // ── T04069 向量召回加速：进程内向量矩阵缓存 ────────────────────────────────
 // 方案取舍：ticket 的首选是 sqlite-vec 下推，但它要随包分发平台相关的扩展二进制
 // （node:sqlite 还得显式开 enableLoadExtension），与本项目「单机零安装 / 单文件发布」路线冲突，
@@ -334,7 +346,10 @@ interface VectorCandidate {
 interface VectorMatrix {
   dim: number;
   count: number;
-  /** count × dim 行优先；是副本而非引用 SQLite 返回的 Buffer（不把整批 BLOB 挂在缓存上） */
+  /** 已分配行数（≥ count）：尾部预留空间让增量追加就地写，避免每次补算都整块重新分配。
+   *  记账按 capacity 而不是 count——预留在内存里是真的（H2：峰值口径必须按真实分配算）。 */
+  capacity: number;
+  /** capacity × dim 行优先；是副本而非引用 SQLite 返回的 Buffer（不把整批 BLOB 挂在缓存上） */
   data: Float32Array;
   /** 各向量 L2 范数（建矩阵时算一次，查询时不再重复开方累加）。
    *  必须是 Float64：范数存成 Float32 会让商在小数第 8 位就与旧实现分岔——
@@ -393,12 +408,25 @@ function vectorCacheEnabled(): boolean {
   return process.env.WIKI_VECTOR_CACHE !== '0';
 }
 
-/** 显式配置优先；未配置返回 null，交给自动估算。0 是合法值（强制不缓存）。 */
+/** 显式配置的合法上界：再大就不是缓存，而是让建矩阵直接抛 RangeError 把整条语义路关掉。 */
+const MAX_VECTOR_CACHE_MB_ENV = 2048;
+const envBudgetWarned = new Set<string>();
+
+/** 显式配置优先；未配置返回 null，交给自动估算。0 是合法值（强制不缓存）。
+ *  其余值夹到 [1, MAX_VECTOR_CACHE_MB_ENV]：0.5 直接 floor 成 0 会静默关闭缓存，
+ *  1e9 会在 new SharedArrayBuffer 时抛 RangeError（被语义路 catch 吞成「没有结果」）。 */
 function envVectorCacheBudgetBytes(): number | null {
   const raw = process.env.WIKI_VECTOR_CACHE_MAX_MB;
   if (raw === undefined || raw === '') return null;
   const mb = Number(raw);
-  return Number.isFinite(mb) && mb >= 0 ? Math.floor(mb) * 1024 * 1024 : null;
+  if (!Number.isFinite(mb) || mb < 0) return null;
+  if (mb === 0) return 0;
+  const clamped = Math.min(MAX_VECTOR_CACHE_MB_ENV, Math.max(1, Math.floor(mb)));
+  if (clamped !== mb && !envBudgetWarned.has(raw)) {
+    envBudgetWarned.add(raw);
+    console.warn(`[vector-cache] WIKI_VECTOR_CACHE_MAX_MB=${raw} 已夹到 ${clamped}MB（允许 0 或 1~${MAX_VECTOR_CACHE_MB_ENV}）`);
+  }
+  return clamped * 1024 * 1024;
 }
 
 /** 按库内实际 dim×count 估算「全部向量常驻」需要的字节数。
@@ -455,6 +483,8 @@ function dropDirCache(dataDir: string): void {
   if (!dir) return;
   cachedVectorBytes -= dir.bytes;
   vectorCaches.delete(dataDir);
+  // 目录已不存在，自动预算的「只告警一次」记录一并清掉：临时目录反复创建时不残留小对象
+  autoBudgetWarned.delete(dataDir);
 }
 
 /** 清空全部向量缓存（closeIndexDb 与测试用） */
@@ -462,6 +492,8 @@ export function resetVectorCache(): void {
   vectorCaches.clear();
   cachedVectorBytes = 0;
   autoBudgetWarned.clear();
+  envBudgetWarned.clear();
+  vectorPathFailureWarned.clear();
   vectorCacheCounters.hits = 0;
   vectorCacheCounters.rebuilds = 0;
   vectorCacheCounters.oversizeScans = 0;
@@ -604,6 +636,7 @@ function countVectorsForRecall(d: SyncDb, model: string | undefined, dim: number
 /** 稳定 top-K：相似度降序，同分保留先到者（即行序靠前者），与「全表打分 + 稳定排序」结果逐条一致。
  *  limit 未满时先收，满了才与末位比较——因此零分/负分候选在不足 K 条时照样返回（旧口径如此）。 */
 function keepTopK(top: VectorCandidate[], cand: VectorCandidate, limit: number): void {
+  if (limit <= 0) return; // 防御：内部函数，别让 limit=0/-1 变成 top[-1] 的 RangeError
   if (top.length >= limit && cand.similarity <= top[limit - 1].similarity) return;
   if (top.length >= limit) top.length = limit - 1;
   let at = top.length;
@@ -612,16 +645,18 @@ function keepTopK(top: VectorCandidate[], cand: VectorCandidate, limit: number):
 }
 
 /** 由向量行构建矩阵副本。长度与 dim 不符的 BLOB 视为脏数据跳过（旧实现会在建视图时抛
- *  RangeError，被 hybridSearch 的 catch 吞成「整条语义路静默关闭」——显式丢一行比丢一路好）。 */
-function buildMatrix(rows: Iterable<VectorRow>, dim: number): VectorMatrix {
+ *  RangeError，被 hybridSearch 的 catch 吞成「整条语义路静默关闭」——显式丢一行比丢一路好）。
+ *  capacityHint 给出尾部预留：懒索引边写边查时大多数追加可以就地写，不必整块重新分配。 */
+function buildMatrix(rows: Iterable<VectorRow>, dim: number, capacityHint: number): VectorMatrix {
   const list = Array.isArray(rows) ? rows : [...rows];
   const count = list.length;
+  const capacity = Math.max(count, capacityHint);
   // T08819：矩阵本体用 SharedArrayBuffer，高维并行打分可零拷贝交给 worker；
   // 普通 Float32Array 的 API 完全一致，小维度逐条路径不受影响。
-  const data = new Float32Array(new SharedArrayBuffer(count * dim * 4));
-  const norms = new Float64Array(new SharedArrayBuffer(count * 8));
-  const pagePaths: string[] = new Array(count);
-  const chunkIndexes = new Int32Array(count);
+  const data = new Float32Array(new SharedArrayBuffer(capacity * dim * 4));
+  const norms = new Float64Array(new SharedArrayBuffer(capacity * 8));
+  const pagePaths: string[] = new Array(capacity);
+  const chunkIndexes = new Int32Array(capacity);
   let filled = 0;
   for (const r of list) {
     if (r.vec.byteLength < dim * 4) continue;
@@ -643,11 +678,12 @@ function buildMatrix(rows: Iterable<VectorRow>, dim: number): VectorMatrix {
   return {
     dim,
     count: filled,
-    data: filled === count ? data : data.subarray(0, filled * dim),
-    norms: filled === count ? norms : norms.subarray(0, filled),
-    pagePaths: pagePaths.slice(0, filled),
-    chunkIndexes: filled === count ? chunkIndexes : chunkIndexes.subarray(0, filled),
-    bytes: filled * bytesPerVector(dim),
+    capacity,
+    data,
+    norms,
+    pagePaths,
+    chunkIndexes,
+    bytes: capacity * bytesPerVector(dim),
   };
 }
 
@@ -674,10 +710,11 @@ function allocMatrixBuffers(capacity: number, dim: number): MatrixBuffers {
   };
 }
 
-/** 纯新增形态（dropped === 0）：整块搬运旧矩阵，不逐个比较页面名。 */
+/** 纯新增形态（dropped === 0）：整块搬运旧矩阵，不逐个比较页面名。
+ *  按 count 截断拷贝：新容量可能小于旧容量（预算变小后的重分配），整块 set 会因长度不等抛 RangeError。 */
 function copyMatrixWhole(m: VectorMatrix, out: MatrixBuffers): number {
-  out.data.set(m.data, 0);
-  out.norms.set(m.norms, 0);
+  out.data.set(m.data.subarray(0, m.count * m.dim), 0);
+  out.norms.set(m.norms.subarray(0, m.count), 0);
   for (let i = 0; i < m.count; i++) {
     out.pagePaths[i] = m.pagePaths[i];
     out.chunkIndexes[i] = m.chunkIndexes[i];
@@ -779,10 +816,16 @@ function appendPendingAdds(adds: PendingVecRow[], dim: number, out: MatrixBuffer
   return filled;
 }
 
-function reshapeMatrix(m: VectorMatrix, droppedPages: Set<string>, adds: PendingVecRow[], dropped: number, blockMode: boolean): VectorMatrix {
+function reshapeMatrix(
+  m: VectorMatrix,
+  droppedPages: Set<string>,
+  adds: PendingVecRow[],
+  dropped: number,
+  blockMode: boolean,
+  capacity: number,
+): VectorMatrix {
   const dim = m.dim;
-  const allocated = m.count + adds.length;
-  const out = allocMatrixBuffers(allocated, dim);
+  const out = allocMatrixBuffers(capacity, dim);
   let filled: number;
   if (dropped === 0) {
     filled = copyMatrixWhole(m, out);
@@ -795,12 +838,39 @@ function reshapeMatrix(m: VectorMatrix, droppedPages: Set<string>, adds: Pending
   return {
     dim,
     count: filled,
-    data: filled === allocated ? out.data : out.data.subarray(0, filled * dim),
-    norms: filled === allocated ? out.norms : out.norms.subarray(0, filled),
-    pagePaths: out.pagePaths.slice(0, filled),
-    chunkIndexes: filled === allocated ? out.chunkIndexes : out.chunkIndexes.subarray(0, filled),
-    bytes: filled * bytesPerVector(dim),
+    capacity,
+    data: out.data,
+    norms: out.norms,
+    pagePaths: out.pagePaths,
+    chunkIndexes: out.chunkIndexes,
+    bytes: capacity * bytesPerVector(dim),
   };
+}
+
+/** 尾部预留系数：懒索引一次只补几页，按 12.5% + 64 行的余量开容量，
+ *  连续追加绝大多数轮次可就地写，不再每次 copy 整块（H2 的峰值主要来自这次重分配）。 */
+const VECTOR_CAPACITY_HEADROOM = 1.125;
+const VECTOR_CAPACITY_MIN_SLACK = 64;
+
+/** 给重分配选一个容量：至少装得下 minRows，最多不超过「本矩阵可用预算」能放下的行数。
+ *  预算放不下时返回 minRows（后续峰值守卫会拒绝这次重分配，让调用方退回整目录重建）。 */
+function nextMatrixCapacity(m: VectorMatrix, minRows: number, availableBytes: number, dim: number): number {
+  const rowBytes = bytesPerVector(dim);
+  const maxRows = Math.max(minRows, Math.floor(availableBytes / rowBytes));
+  const grown = Math.ceil(minRows * VECTOR_CAPACITY_HEADROOM) + VECTOR_CAPACITY_MIN_SLACK;
+  return Math.min(maxRows, Math.max(minRows, grown));
+}
+
+/** 一轮增量里单个矩阵的处置计划：能就地追加就不分配新矩阵（峰值只来自真正的重分配）。 */
+interface PendingVecPlan {
+  key: string;
+  matrix: VectorMatrix;
+  dim: number;
+  dropped: number;
+  adds: PendingVecRow[];
+  inPlace: boolean;
+  /** 重分配的目标容量（就地追加时为 0） */
+  nextCapacity: number;
 }
 
 /** 把记账到的页面改动应用到已缓存矩阵。返回 false = 增量做不了（账对不上 / 会超内存预算），
@@ -813,9 +883,7 @@ function applyPendingVecOps(d: SyncDb, dir: DirVectorCache, gen: number): boolea
     return true;
   }
   const rows = listPageVectorRows(d, [...pages]);
-  // 先只算增量后的总占用：超预算就退回重建，内存上界（WIKI_VECTOR_CACHE_MAX_MB）不因增量而失守
-  const plans: Array<{ key: string; matrix: VectorMatrix; dim: number; dropped: number; adds: PendingVecRow[] }> = [];
-  let projectedDelta = 0;
+  const plans: PendingVecPlan[] = [];
   for (const [key, matrix] of dir.matrices) {
     const sep = key.indexOf('\u0000');
     const modelOfKey = key.slice(0, sep);
@@ -824,12 +892,33 @@ function applyPendingVecOps(d: SyncDb, dir: DirVectorCache, gen: number): boolea
     for (let i = 0; i < matrix.count; i++) if (pages.has(matrix.pagePaths[i])) dropped++;
     // 空 model 段 = 「不传 model」的全量口径矩阵，任何模型的行都属于它；指定 model 的矩阵只收同模型的行
     const adds = rows.filter((r) => r.dim === dim && (modelOfKey === '' || r.model === modelOfKey));
-    projectedDelta += (matrix.count - dropped + adds.length) * bytesPerVector(dim) - matrix.bytes;
-    if (dropped > 0 || adds.length > 0) plans.push({ key, matrix, dim, dropped, adds });
+    if (dropped > 0 || adds.length > 0) {
+      // 尾部容量够且没有要摘的行 → 就地追加，零分配（懒索引连续补算走的就是这条）
+      const inPlace = dropped === 0 && matrix.count + adds.length <= matrix.capacity;
+      plans.push({ key, matrix, dim, dropped, adds, inPlace, nextCapacity: 0 });
+    }
   }
-  if (cachedVectorBytes + projectedDelta > (envVectorCacheBudgetBytes() ?? dir.budgetBytes)) return false;
+  const budget = envVectorCacheBudgetBytes() ?? dir.budgetBytes;
+  // 峰值口径（H2）：reshape 是「先分配新矩阵、再替换旧矩阵」，两份在分配瞬间同时存活，
+  // 只累加增量差会把峰值低估近一倍；就地追加不分配，不产生峰值。
+  let projected = dir.bytes;
+  let peak = projected;
   for (const p of plans) {
-    const next = reshapeMatrix(p.matrix, pages, p.adds, p.dropped, dir.pendingOverflow);
+    if (p.inPlace) continue;
+    const minRows = p.matrix.count - p.dropped + p.adds.length;
+    p.nextCapacity = nextMatrixCapacity(p.matrix, minRows, budget - (projected - p.matrix.bytes), p.dim);
+    const nextBytes = p.nextCapacity * bytesPerVector(p.dim);
+    peak = Math.max(peak, projected + nextBytes);
+    projected += nextBytes - p.matrix.bytes;
+  }
+  if (peak > budget) return false;
+  for (const p of plans) {
+    if (p.inPlace) {
+      // 行序仍与全表重扫一致：没有摘行，新行按 rowid 追加在尾部
+      p.matrix.count = appendPendingAdds(p.adds, p.dim, p.matrix, p.matrix.count);
+      continue;
+    }
+    const next = reshapeMatrix(p.matrix, pages, p.adds, p.dropped, dir.pendingOverflow, p.nextCapacity);
     dir.bytes += next.bytes - p.matrix.bytes;
     cachedVectorBytes += next.bytes - p.matrix.bytes;
     dir.matrices.set(p.key, next);
@@ -842,11 +931,25 @@ function applyPendingVecOps(d: SyncDb, dir: DirVectorCache, gen: number): boolea
   return true;
 }
 
-/** 高维精确打分的门槛：2048 维以下仍走逐维循环，保持小规模逐条测试的精确相等口径；
- *  高维走 4 路累加 + limit 小顶堆。候选剪枝（前缀粗排）在 T08799 里评估过，但合成随机向量
- *  top-10 最低只有 90%，且加速不稳定，因此不作为默认路径发布。 */
-const VECTOR_UNROLL_MIN_DIM = 2048;
-const VECTOR_UNROLL_MIN_COUNT = 4096;
+/** 高维精确打分的门槛：默认 2048 维 / 4096 条，以下仍走逐维循环，保持小规模逐条测试的精确相等口径。
+ *  env 可注入（WIKI_VECTOR_UNROLL_MIN_DIM / WIKI_VECTOR_UNROLL_MIN_COUNT）是为了让小矩阵用例也能
+ *  覆盖并行路径——阈值写死常量时 CI 永远进不了这条分支，只能靠手工压测。
+ *  候选剪枝（前缀粗排）在 T08799 里评估过，但合成随机向量 top-10 最低只有 90%，且加速不稳定，
+ *  因此不作为默认路径发布。 */
+const DEFAULT_VECTOR_UNROLL_MIN_DIM = 2048;
+const DEFAULT_VECTOR_UNROLL_MIN_COUNT = 4096;
+
+function envPositiveInt(name: string, fallback: number): number {
+  const raw = Number(process.env[name]);
+  return Number.isInteger(raw) && raw > 0 ? raw : fallback;
+}
+
+function vectorUnrollThresholds(): { minDim: number; minCount: number } {
+  return {
+    minDim: envPositiveInt('WIKI_VECTOR_UNROLL_MIN_DIM', DEFAULT_VECTOR_UNROLL_MIN_DIM),
+    minCount: envPositiveInt('WIKI_VECTOR_UNROLL_MIN_COUNT', DEFAULT_VECTOR_UNROLL_MIN_COUNT),
+  };
+}
 
 function vectorUnrollEnabled(): boolean {
   return process.env.WIKI_VECTOR_UNROLL !== '0';
@@ -896,15 +999,37 @@ function heapReplaceRoot(heapScores: Float64Array, heapIdx: Int32Array, size: nu
   }
 }
 
+/** 4 路累加的点积：主线程与 worker 共用同一份源码（worker 端由 UNROLLED_DOT_SRC 注入），
+ *  避免两处手抄的循环顺序随时间漂移——那种漂移 verify 用例也发现不了。纯函数，不引用模块状态。 */
+function unrolledDot4(query: Float32Array, data: Float32Array, off: number, dim: number, end4: number): number {
+  let s0 = 0;
+  let s1 = 0;
+  let s2 = 0;
+  let s3 = 0;
+  for (let k = 0; k < end4; k += 4) {
+    s0 += query[k] * data[off + k];
+    s1 += query[k + 1] * data[off + k + 1];
+    s2 += query[k + 2] * data[off + k + 2];
+    s3 += query[k + 3] * data[off + k + 3];
+  }
+  let dot = (s0 + s1) + (s2 + s3);
+  for (let k = end4; k < dim; k++) dot += query[k] * data[off + k];
+  return dot;
+}
+
+/** worker 内嵌脚本复用主线程的同一份点积源码：压缩后 toString 仍是自洽的函数表达式，
+ *  只有一处实现需要维护。 */
+const UNROLLED_DOT_SRC = `const unrolledDot4 = ${unrolledDot4.toString()};`;
+
 /** 高维精排的临时缓冲：查询同步执行，复用同一组数组可避免每次查询给 limit 条候选各建对象。
  *  只增不减；进程生命周期内最多占几 KB。 */
-let exactHeapScores = new Float64Array(0);
-let exactHeapIdx = new Int32Array(0);
+let unrolledHeapScores = new Float64Array(0);
+let unrolledHeapIdx = new Int32Array(0);
 
-function ensureExactScratch(limit: number): void {
-  if (exactHeapScores.length < limit) {
-    exactHeapScores = new Float64Array(limit);
-    exactHeapIdx = new Int32Array(limit);
+function ensureUnrolledScratch(limit: number): void {
+  if (unrolledHeapScores.length < limit) {
+    unrolledHeapScores = new Float64Array(limit);
+    unrolledHeapIdx = new Int32Array(limit);
   }
 }
 
@@ -915,41 +1040,25 @@ function scoreMatrixUnrolled(m: VectorMatrix, queryVec: Float32Array, limit: num
   const dim = m.dim;
   const data = m.data;
   const norms = m.norms;
-  ensureExactScratch(limit);
-  let qs = 0;
-  for (let k = 0; k < dim; k++) qs += queryVec[k] * queryVec[k];
-  const qNorm = Math.sqrt(qs);
-  let exactSize = 0;
+  ensureUnrolledScratch(limit);
+  const qNorm = vectorQueryNorm(queryVec, dim);
+  let heapSize = 0;
   const end4 = dim - (dim % 4);
   for (let i = 0; i < m.count; i++) {
-    const off = i * dim;
-    let s0 = 0;
-    let s1 = 0;
-    let s2 = 0;
-    let s3 = 0;
-    for (let k = 0; k < end4; k += 4) {
-      s0 += queryVec[k] * data[off + k];
-      s1 += queryVec[k + 1] * data[off + k + 1];
-      s2 += queryVec[k + 2] * data[off + k + 2];
-      s3 += queryVec[k + 3] * data[off + k + 3];
-    }
-    let dot = (s0 + s1) + (s2 + s3);
-    for (let k = end4; k < dim; k++) dot += queryVec[k] * data[off + k];
-    const vNorm = norms[i];
-    const similarity = qNorm > 0 && vNorm > 0 ? dot / (qNorm * vNorm) : 0;
-    if (exactSize < limit) {
-      exactSize = heapPush(exactHeapScores, exactHeapIdx, exactSize, similarity, i);
-    } else if (similarity > exactHeapScores[0] || (similarity === exactHeapScores[0] && i < exactHeapIdx[0])) {
-      heapReplaceRoot(exactHeapScores, exactHeapIdx, exactSize, similarity, i);
+    const similarity = qNorm > 0 && norms[i] > 0 ? unrolledDot4(queryVec, data, i * dim, dim, end4) / (qNorm * norms[i]) : 0;
+    if (heapSize < limit) {
+      heapSize = heapPush(unrolledHeapScores, unrolledHeapIdx, heapSize, similarity, i);
+    } else if (similarity > unrolledHeapScores[0] || (similarity === unrolledHeapScores[0] && i < unrolledHeapIdx[0])) {
+      heapReplaceRoot(unrolledHeapScores, unrolledHeapIdx, heapSize, similarity, i);
     }
   }
-  if (exactSize === 0) return [];
-  const order = Array.from({ length: exactSize }, (_, j) => j);
-  order.sort((a, b) => exactHeapScores[b] - exactHeapScores[a] || exactHeapIdx[a] - exactHeapIdx[b]);
+  if (heapSize === 0) return [];
+  const order = Array.from({ length: heapSize }, (_, j) => j);
+  order.sort((a, b) => unrolledHeapScores[b] - unrolledHeapScores[a] || unrolledHeapIdx[a] - unrolledHeapIdx[b]);
   return order.map((j) => ({
-    pagePath: m.pagePaths[exactHeapIdx[j]],
-    chunkIndex: m.chunkIndexes[exactHeapIdx[j]],
-    similarity: exactHeapScores[j],
+    pagePath: m.pagePaths[unrolledHeapIdx[j]],
+    chunkIndex: m.chunkIndexes[unrolledHeapIdx[j]],
+    similarity: unrolledHeapScores[j],
   }));
 }
 
@@ -957,8 +1066,31 @@ function scoreMatrixUnrolled(m: VectorMatrix, queryVec: Float32Array, limit: num
  *  worker 分片执行与 4 路展开完全相同的点积顺序，各自维护 limit 小顶堆；主线程按分片
  *  顺序归并，保持「相似度降序、同分先到（行序靠前）」的稳定 top-K 口径。
  *  这不是近似：每个分片都扫完自己的全部行，合并的是各分片的精确局部队列。 */
+/** 并行打分的三态结果（见 VectorWorkerPool.score 注释）。 */
+type ParallelScoreOutcome =
+  | { status: 'ok'; hits: VectorCandidate[] }
+  | { status: 'unsupported' }
+  | { status: 'failed'; reason: string };
+
+/** 初始化轮询 / 单次等待切片：只影响「多久发现状态」，不影响结果。 */
+const VECTOR_WORKER_INIT_POLL_MS = 20;
+const VECTOR_WORKER_POLL_MS = 20;
+
+/** 单次并行打分的等待上限：默认按计算量给（约 8ms/百万点积），夹在 200~1500ms；
+ *  env 显式覆盖最高 5s。库越大上限越长，一次异常就退化成秒级同步阻塞（H3）。 */
+const PARALLEL_TIMEOUT_MIN_MS = 200;
+const PARALLEL_TIMEOUT_MAX_MS = 1500;
+const PARALLEL_TIMEOUT_ENV_MAX_MS = 5000;
+
+function parallelTimeoutMs(units: number): number {
+  const raw = Number(process.env.WIKI_VECTOR_PARALLEL_TIMEOUT_MS);
+  if (Number.isFinite(raw) && raw > 0) return Math.min(PARALLEL_TIMEOUT_ENV_MAX_MS, Math.max(20, raw));
+  return Math.min(PARALLEL_TIMEOUT_MAX_MS, Math.max(PARALLEL_TIMEOUT_MIN_MS, Math.ceil(units / 1_000_000) * 8));
+}
+
 const VECTOR_WORKER_MAX_LIMIT = 64;
 const VECTOR_WORKER_SOURCE = `
+${UNROLLED_DOT_SRC}
 const { parentPort, workerData } = require('node:worker_threads');
 const ctl = new Int32Array(workerData.control);
 const MAX_LIMIT = ${VECTOR_WORKER_MAX_LIMIT};
@@ -968,9 +1100,9 @@ Atomics.add(ctl, 0, 1);
 Atomics.notify(ctl, 0);
 parentPort.on('message', (job) => {
   try {
-    const data = new Float32Array(job.data);
-    const norms = new Float64Array(job.norms);
-    const query = new Float32Array(job.query);
+    const data = new Float32Array(job.data, job.dataOffset, job.dataLength);
+    const norms = new Float64Array(job.norms, job.normsOffset, job.normsLength);
+    const query = new Float32Array(job.query, 0, job.dim);
     const outScore = new Float64Array(job.outScore);
     const outIdx = new Int32Array(job.outIdx);
     const dim = job.dim;
@@ -982,21 +1114,8 @@ parentPort.on('message', (job) => {
     const end4 = dim - (dim % 4);
     let size = 0;
     for (let i = start; i < end; i++) {
-      const off = i * dim;
-      let s0 = 0;
-      let s1 = 0;
-      let s2 = 0;
-      let s3 = 0;
-      for (let k = 0; k < end4; k += 4) {
-        s0 += query[k] * data[off + k];
-        s1 += query[k + 1] * data[off + k + 1];
-        s2 += query[k + 2] * data[off + k + 2];
-        s3 += query[k + 3] * data[off + k + 3];
-      }
-      let dot = (s0 + s1) + (s2 + s3);
-      for (let k = end4; k < dim; k++) dot += query[k] * data[off + k];
       const vn = norms[i];
-      const sim = qNorm > 0 && vn > 0 ? dot / (qNorm * vn) : 0;
+      const sim = qNorm > 0 && vn > 0 ? unrolledDot4(query, data, i * dim, dim, end4) / (qNorm * vn) : 0;
       if (size < limit) {
         let at = size++;
         while (at > 0 && scores[at - 1] < sim) {
@@ -1038,13 +1157,21 @@ class VectorWorkerPool {
   private queryBuffer: SharedArrayBuffer | null = null;
   private readonly size: number;
   private broken = false;
+  /** 三态：初始化/就绪/失败。只有 ready 才接单；初始化在后台轮询完成，请求路径不再同步等就绪（H1）。 */
+  private state: 'initializing' | 'ready' | 'failed' = 'initializing';
+  private failedReason = '';
+  private initTimer: NodeJS.Timeout | null = null;
+  private readonly initDeadline: number;
+  private readonly onFailed: (reason: string) => void;
 
-  constructor(size: number) {
+  constructor(size: number, onFailed: (reason: string) => void) {
     this.size = size;
+    this.onFailed = onFailed;
     // [0] ready, [1] done, [2] error；每个 worker 只写自己的结果槽，主线程不并发读半成品
     this.control = new Int32Array(new SharedArrayBuffer(16));
     this.outScore = new Float64Array(new SharedArrayBuffer(size * VECTOR_WORKER_MAX_LIMIT * 8));
     this.outIdx = new Int32Array(new SharedArrayBuffer(size * VECTOR_WORKER_MAX_LIMIT * 4));
+    this.initDeadline = Date.now() + Math.max(5000, Number(process.env.WIKI_VECTOR_WORKER_INIT_TIMEOUT_MS) || 10000);
     try {
       for (let i = 0; i < size; i++) {
         const worker = new Worker(VECTOR_WORKER_SOURCE, {
@@ -1053,28 +1180,82 @@ class VectorWorkerPool {
         });
         // 不阻止进程退出；查询时主线程仍会等它完成
         worker.unref();
-        worker.on('error', () => {
+        worker.on('error', (err) => {
+          // 初始化期失败直接判失败；打分期的失败只置 broken 由等待循环收口（不在 Atomics.wait 里动线程池）
           this.broken = true;
+          if (this.state === 'initializing') this.fail(`worker 启动失败：${err instanceof Error ? err.message : String(err)}`);
+        });
+        worker.on('exit', (code) => {
+          if (code !== 0) {
+            this.broken = true;
+            if (this.state === 'initializing') this.fail(`worker 异常退出（code ${code}）`);
+          }
         });
         this.workers.push(worker);
-      }
-      const deadline = Date.now() + Math.max(5000, Number(process.env.WIKI_VECTOR_WORKER_INIT_TIMEOUT_MS) || 10000);
-      for (;;) {
-        const ready = Atomics.load(this.control, 0);
-        if (ready >= size) break;
-        if (Date.now() >= deadline) throw new Error(`worker 初始化超时（${ready}/${size}）`);
-        Atomics.wait(this.control, 0, ready, 50);
       }
     } catch (err) {
       this.dispose();
       throw err;
     }
+    this.scheduleInitPoll();
   }
 
-  score(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] | null {
-    if (this.broken || limit <= 0 || limit > VECTOR_WORKER_MAX_LIMIT) return null;
+  private scheduleInitPoll(): void {
+    this.initTimer = setTimeout(() => this.pollInit(), VECTOR_WORKER_INIT_POLL_MS);
+    this.initTimer.unref();
+  }
+
+  /** 后台轮询就绪位：不阻塞调用线程，全部 worker 到位后才把 state 转 ready。 */
+  private pollInit(): void {
+    if (this.state !== 'initializing') return;
+    if (this.broken) {
+      this.fail(this.failedReason || 'worker 启动失败');
+      return;
+    }
+    const ready = Atomics.load(this.control, 0);
+    if (ready >= this.size) {
+      this.state = 'ready';
+      console.log(`[vector-parallel] worker_threads 已启用：${this.size} 线程`);
+      return;
+    }
+    if (Date.now() >= this.initDeadline) {
+      this.fail(`worker 初始化超时（${ready}/${this.size}）`);
+      return;
+    }
+    this.scheduleInitPoll();
+  }
+
+  private fail(reason: string): void {
+    if (this.state === 'failed') return;
+    this.state = 'failed';
+    this.failedReason = reason;
+    this.disposeWorkers();
+    this.onFailed(reason);
+  }
+
+  private disposeWorkers(): void {
+    this.broken = true;
+    if (this.initTimer) {
+      clearTimeout(this.initTimer);
+      this.initTimer = null;
+    }
+    for (const worker of this.workers) {
+      worker.terminate().catch(() => {});
+    }
+    this.workers.length = 0;
+  }
+
+  get status(): 'initializing' | 'ready' | 'failed' {
+    return this.state;
+  }
+
+  /** 执行一次分片打分。三态返回：unsupported=这条数据/参数不适合并行（调用方不必销毁池），
+   *  failed=池本身坏了（调用方才销毁并冷却）。混用 null 表达两者会让 limit>64 的调用每 30s 误杀一次线程池。 */
+  score(m: VectorMatrix, queryVec: Float32Array, limit: number): ParallelScoreOutcome {
+    if (this.state !== 'ready' || this.broken) return { status: 'unsupported' };
+    if (limit <= 0 || limit > VECTOR_WORKER_MAX_LIMIT) return { status: 'unsupported' };
     if (!(m.data.buffer instanceof SharedArrayBuffer) || !(m.norms.buffer instanceof SharedArrayBuffer)) {
-      return null;
+      return { status: 'unsupported' };
     }
     const dim = m.dim;
     if (!this.queryBuffer || this.queryBuffer.byteLength < dim * 4) {
@@ -1085,14 +1266,19 @@ class VectorWorkerPool {
     new Float32Array(queryBuffer, 0, dim).set(queryVec.subarray(0, dim));
     Atomics.store(this.control, 1, 0);
     Atomics.store(this.control, 2, 0);
-    const per = Math.ceil(m.count / this.size);
+    const perWorkerRows = Math.ceil(m.count / this.size);
     for (let w = 0; w < this.size; w++) {
-      const start = w * per;
-      const end = Math.min(m.count, start + per);
+      const start = w * perWorkerRows;
+      const end = Math.min(m.count, start + perWorkerRows);
       try {
         this.workers[w].postMessage({
+          // 显式传 byteOffset/length，不依赖「视图恒从 0 开始」的隐式假设
           data: m.data.buffer,
+          dataOffset: m.data.byteOffset,
+          dataLength: m.data.length,
           norms: m.norms.buffer,
+          normsOffset: m.norms.byteOffset,
+          normsLength: m.norms.length,
           query: queryBuffer,
           outScore: this.outScore.buffer,
           outIdx: this.outIdx.buffer,
@@ -1105,26 +1291,25 @@ class VectorWorkerPool {
         });
       } catch {
         this.broken = true;
-        return null;
+        return { status: 'failed', reason: '消息投递失败' };
       }
     }
-    const units = m.count * dim;
-    const timeoutMs = Number(process.env.WIKI_VECTOR_PARALLEL_TIMEOUT_MS) || Math.max(3000, Math.ceil(units / 1_000_000) * 80);
+    const timeoutMs = parallelTimeoutMs(m.count * dim);
     const deadline = Date.now() + timeoutMs;
     for (;;) {
+      if (this.broken) return { status: 'failed', reason: this.failedReason || 'worker 在打分期间退出' };
       const done = Atomics.load(this.control, 1);
       if (done >= this.size) break;
       if (Date.now() >= deadline) {
         this.broken = true;
-        return null;
+        return { status: 'failed', reason: `等待超过 ${timeoutMs}ms` };
       }
-      const remaining = Math.max(1, Math.min(50, deadline - Date.now()));
-      const result = Atomics.wait(this.control, 1, done, remaining);
-      if (result === 'not-equal') continue;
+      const remaining = Math.max(1, Math.min(VECTOR_WORKER_POLL_MS, deadline - Date.now()));
+      Atomics.wait(this.control, 1, done, remaining);
     }
     if (Atomics.load(this.control, 2) !== 0) {
       this.broken = true;
-      return null;
+      return { status: 'failed', reason: 'worker 内部错误' };
     }
     const top: VectorCandidate[] = [];
     for (let w = 0; w < this.size; w++) {
@@ -1139,19 +1324,12 @@ class VectorWorkerPool {
         );
       }
     }
-    return top;
+    return { status: 'ok', hits: top };
   }
 
   dispose(): void {
-    this.broken = true;
-    for (const worker of this.workers) {
-      worker.terminate().catch(() => {});
-    }
-    this.workers.length = 0;
-  }
-
-  get threadCount(): number {
-    return this.size;
+    this.state = 'failed';
+    this.disposeWorkers();
   }
 }
 
@@ -1183,15 +1361,29 @@ function getVectorWorkerPool(): VectorWorkerPool | null {
   if (vectorWorkerPool !== undefined) return vectorWorkerPool;
   if (Date.now() < vectorWorkerRetryAt) return null;
   try {
-    vectorWorkerPool = new VectorWorkerPool(vectorWorkerCount());
-    console.log(`[vector-parallel] worker_threads 已启用：${vectorWorkerPool.threadCount} 线程`);
+    // 就绪在后台轮询（H1）：这里只负责建线程与挂监听，绝不在调用线程上等 10s
+    const pool = new VectorWorkerPool(vectorWorkerCount(), (reason) => {
+      if (vectorWorkerPool === pool) vectorWorkerPool = undefined;
+      vectorWorkerRetryAt = Date.now() + 30_000;
+      console.warn(`[vector-parallel] worker_threads 初始化失败，30s 后重试：${reason}`);
+    });
+    vectorWorkerPool = pool;
   } catch (err) {
     vectorWorkerPool = undefined;
     const message = err instanceof Error ? err.message : String(err);
     vectorWorkerRetryAt = Date.now() + 30_000;
     console.warn(`[vector-parallel] worker_threads 初始化失败，30s 后重试：${message}`);
+    return null;
   }
-  return vectorWorkerPool ?? null;
+  return vectorWorkerPool;
+}
+
+/** 并行子系统的当前状态（诊断/测试用）：disabled / initializing / ready / failed。
+ *  池由首个高维查询异步创建（非阻塞）；首个查询走单线程 4 路，后续查询才用 worker。 */
+export function getVectorParallelStatus(): 'disabled' | 'initializing' | 'ready' | 'failed' {
+  if (!vectorParallelEnabled()) return 'disabled';
+  if (!vectorWorkerPool) return Date.now() < vectorWorkerRetryAt ? 'failed' : 'initializing';
+  return vectorWorkerPool.status;
 }
 
 function disposeVectorWorkerPool(cooldown = false): void {
@@ -1203,18 +1395,21 @@ function disposeVectorWorkerPool(cooldown = false): void {
 function scoreMatrixParallel(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] | null {
   const pool = getVectorWorkerPool();
   if (!pool) return null;
-  const result = pool.score(m, queryVec, limit);
-  if (!result) {
-    disposeVectorWorkerPool(true);
-    console.warn('[vector-parallel] 本轮并行打分失败，30s 内回退单线程');
-  }
-  return result;
+  const outcome = pool.score(m, queryVec, limit);
+  if (outcome.status === 'ok') return outcome.hits;
+  // unsupported 只代表「这次不适合并行」（如 limit>64），不该销毁线程池
+  if (outcome.status === 'unsupported') return null;
+  disposeVectorWorkerPool(true);
+  console.warn(`[vector-parallel] 本轮并行打分失败，30s 内回退单线程：${outcome.reason}`);
+  return null;
 }
 
 /** 对已缓存矩阵做全量精确打分（O(count × dim)，无 SQL、无正文） */
 function scoreMatrix(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] {
-  if (vectorUnrollEnabled() && m.dim >= VECTOR_UNROLL_MIN_DIM && m.count >= VECTOR_UNROLL_MIN_COUNT) {
-    if (vectorParallelEnabled() && limit <= VECTOR_WORKER_MAX_LIMIT) {
+  const { minDim, minCount } = vectorUnrollThresholds();
+  if (vectorUnrollEnabled() && m.dim >= minDim && m.count >= minCount) {
+    // limit 超出 worker 上限时 score() 返回 unsupported，走单线程 4 路（不再连带销毁线程池）
+    if (vectorParallelEnabled()) {
       const parallel = scoreMatrixParallel(m, queryVec, limit);
       if (parallel) return parallel;
     }
@@ -1306,14 +1501,23 @@ function recallCandidates(
     return scoreMatrix(cached, queryVec, limit);
   }
   // 先按行数估算内存再决定缓不缓存：超预算就不读矩阵，逐行扫过去打分（结果一致，只是每次都这样）
-  const estimatedBytes = countVectorsForRecall(d, model, queryVec.length) * bytesPerVector(queryVec.length);
+  const dim = queryVec.length;
+  const rowBytes = bytesPerVector(dim);
+  const estimatedRows = countVectorsForRecall(d, model, dim);
   const budgetBytes = envVectorCacheBudgetBytes() ?? dir.budgetBytes;
-  if (cachedVectorBytes + estimatedBytes > budgetBytes) {
+  // 预算口径按目录（M4）：cachedVectorBytes 是全进程合计，拿它比单目录预算会让第二个 vault 直接退化成流式
+  if (dir.bytes + estimatedRows * rowBytes > budgetBytes) {
     vectorCacheCounters.oversizeScans++;
     return scoreRows(d.prepare(sql).iterate(...params) as unknown as Iterable<VectorRow>, queryVec, limit);
   }
+  // 尾部预留容量：装得下就多留 12.5%+64 行，懒索引连续追加时可原地写，避免每轮整块重新分配（H2）
+  const capacityLimit = Math.max(estimatedRows, Math.floor((budgetBytes - dir.bytes) / rowBytes));
+  const capacity = Math.min(
+    capacityLimit,
+    Math.max(estimatedRows, Math.ceil(estimatedRows * VECTOR_CAPACITY_HEADROOM) + VECTOR_CAPACITY_MIN_SLACK),
+  );
   vectorCacheCounters.rebuilds++;
-  const matrix = buildMatrix(d.prepare(sql).all(...params) as unknown as VectorRow[], queryVec.length);
+  const matrix = buildMatrix(d.prepare(sql).all(...params) as unknown as VectorRow[], dim, capacity);
   dir.matrices.set(key, matrix);
   dir.bytes += matrix.bytes;
   cachedVectorBytes += matrix.bytes;

@@ -23,6 +23,7 @@ import {
   listPendingPages,
   listStaleModelPages,
   removePageIndex,
+  warnVectorRecallFailure,
   type IndexStatus,
 } from './sqlite-index.js';
 
@@ -316,8 +317,10 @@ export async function hybridSearch(dataDir: string, vault: VaultService, opts: H
     try {
       const [qv] = await embedTexts(embedding, [opts.query]);
       vectorHits = vectorRecall(dataDir, qv, 20, embedding.model);
-    } catch {
-      vectorHits = []; // 查询向量失败（如 key 无效/限流）：语义路静默关闭，关键词路兜底
+    } catch (err) {
+      // 兜底仍走关键词路，但不能再静默：查询向量失败与缓存/并行失败要留下可查的一条记录
+      warnVectorRecallFailure(err);
+      vectorHits = [];
     }
   }
 

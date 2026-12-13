@@ -77,6 +77,9 @@ logs/
 # 例外：_smoke_inject.mjs 是文档化的可复用进程内冒烟入口（WIKI_SMOKE=1），保留入库
 **/_smoke_*
 !**/_smoke_inject.mjs
+# `__` 前缀的一次性验证脚本（临时绕开坏掉的 vitest 时用，跑完即删；漏删也不入库）
+karpathy-wiki/api/scripts/__*.ts
+karpathy-wiki/api/test/__*.test.ts
 # 通用临时文件
 *.tmp
 *.temp

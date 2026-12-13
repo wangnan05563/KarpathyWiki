@@ -20,6 +20,7 @@ import {
   vectorRecall,
   closeIndexDb,
   getVectorCacheStats,
+  getVectorParallelStatus,
 } from '../src/search/sqlite-index.js';
 
 const DIM = Number(process.env.DIM || 3072);
@@ -136,20 +137,46 @@ try {
     exact: { p50: number; p95: number };
   } | null = null;
   if (process.env.AB === '1') {
-    // 同一份矩阵上先后跑三条打分路径，避免两次造数/两次进程负载造成的不可比：
+    // 同一份矩阵上「交替」测量三条路径：固定先后顺序会让后测的独享 CPU 预热/JIT 红利。
     // parallel = worker_threads 分片；unrolled = 单线程 4 路展开；exact = 逐维循环。
+    // 池是异步预热的（H1），先等它 ready，否则 parallel 档会静默退化成 unrolled。
+    const sleepSync = (ms: number): void => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    };
+    const readyDeadline = Date.now() + 15_000;
+    while (getVectorParallelStatus() !== 'ready' && Date.now() < readyDeadline) sleepSync(20);
     const savedParallel = process.env.WIKI_VECTOR_PARALLEL;
     const savedUnroll = process.env.WIKI_VECTOR_UNROLL;
-    process.env.WIKI_VECTOR_PARALLEL = '0';
-    const unrolledLat = measure(WARMUP, SAMPLES);
-    process.env.WIKI_VECTOR_UNROLL = '0';
-    const exactLat = measure(WARMUP, SAMPLES);
+    const parallelLat: number[] = [];
+    const unrolledLat: number[] = [];
+    const exactLat: number[] = [];
+    const timeOne = (): number => {
+      const t0 = performance.now();
+      vectorRecall(dir, q, TOP_K, MODEL);
+      return performance.now() - t0;
+    };
+    const orders = [
+      ['parallel', 'unrolled', 'exact'],
+      ['unrolled', 'exact', 'parallel'],
+      ['exact', 'parallel', 'unrolled'],
+    ] as const;
+    for (let i = 0; i < WARMUP + SAMPLES; i++) {
+      for (const path of orders[i % 3]) {
+        process.env.WIKI_VECTOR_PARALLEL = path === 'parallel' ? '1' : '0';
+        process.env.WIKI_VECTOR_UNROLL = path === 'exact' ? '0' : '1';
+        const ms = timeOne();
+        if (i < WARMUP) continue;
+        if (path === 'parallel') parallelLat.push(ms);
+        else if (path === 'unrolled') unrolledLat.push(ms);
+        else exactLat.push(ms);
+      }
+    }
     if (savedParallel === undefined) delete process.env.WIKI_VECTOR_PARALLEL;
     else process.env.WIKI_VECTOR_PARALLEL = savedParallel;
     if (savedUnroll === undefined) delete process.env.WIKI_VECTOR_UNROLL;
     else process.env.WIKI_VECTOR_UNROLL = savedUnroll;
     ab = {
-      parallel: { p50: Number(p(lat, 0.5).toFixed(1)), p95: Number(p(lat, 0.95).toFixed(1)) },
+      parallel: { p50: Number(p(parallelLat, 0.5).toFixed(1)), p95: Number(p(parallelLat, 0.95).toFixed(1)) },
       unrolled: { p50: Number(p(unrolledLat, 0.5).toFixed(1)), p95: Number(p(unrolledLat, 0.95).toFixed(1)) },
       exact: { p50: Number(p(exactLat, 0.5).toFixed(1)), p95: Number(p(exactLat, 0.95).toFixed(1)) },
     };
@@ -161,17 +188,18 @@ try {
     }
   ).n;
   let verifyMinOverlap: number | null = null;
-  let verifyExact: boolean | null = null;
+  /** 与暴力扫描逐条一致：路径/分块号相同，similarity 在 1e-5 容差内（4 路求和顺序不同，不是位级相等） */
+  let verifyConsistent: boolean | null = null;
   if (process.env.VERIFY === '1') {
     const verifyQueries = [q, randomVec(rng, DIM), randomVec(rng, DIM)];
     verifyMinOverlap = 1;
-    verifyExact = true;
+    verifyConsistent = true;
     for (const vq of verifyQueries) {
       const fast = vectorRecall(dir, vq, TOP_K, MODEL);
       const slow = bruteForceRecall(dir, vq, TOP_K, MODEL);
       verifyMinOverlap = Math.min(verifyMinOverlap, overlapRate(fast, slow));
       if (fast.length !== slow.length) {
-        verifyExact = false;
+        verifyConsistent = false;
         continue;
       }
       for (let i = 0; i < fast.length; i++) {
@@ -180,7 +208,7 @@ try {
           fast[i].chunkIndex !== slow[i].chunkIndex ||
           Math.abs(fast[i].similarity - slow[i].similarity) > 1e-5
         ) {
-          verifyExact = false;
+          verifyConsistent = false;
           break;
         }
       }
@@ -212,7 +240,7 @@ try {
         rebuilds: stats.rebuilds,
         oversizeScans: stats.oversizeScans,
         verifyMinOverlap,
-        verifyExact,
+        verifyConsistent,
         ab,
         rssMB: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(0)),
       },
