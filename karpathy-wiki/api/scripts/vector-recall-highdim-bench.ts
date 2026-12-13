@@ -130,14 +130,27 @@ try {
     return out;
   };
   const lat = measure(WARMUP, SAMPLES);
-  let ab: { unrolled: { p50: number; p95: number }; exact: { p50: number; p95: number } } | null = null;
+  let ab: {
+    parallel: { p50: number; p95: number };
+    unrolled: { p50: number; p95: number };
+    exact: { p50: number; p95: number };
+  } | null = null;
   if (process.env.AB === '1') {
-    // 同一份矩阵上先后跑两条打分路径，避免两次造数/两次进程负载造成的不可比
+    // 同一份矩阵上先后跑三条打分路径，避免两次造数/两次进程负载造成的不可比：
+    // parallel = worker_threads 分片；unrolled = 单线程 4 路展开；exact = 逐维循环。
+    const savedParallel = process.env.WIKI_VECTOR_PARALLEL;
+    const savedUnroll = process.env.WIKI_VECTOR_UNROLL;
+    process.env.WIKI_VECTOR_PARALLEL = '0';
+    const unrolledLat = measure(WARMUP, SAMPLES);
     process.env.WIKI_VECTOR_UNROLL = '0';
     const exactLat = measure(WARMUP, SAMPLES);
-    delete process.env.WIKI_VECTOR_UNROLL;
+    if (savedParallel === undefined) delete process.env.WIKI_VECTOR_PARALLEL;
+    else process.env.WIKI_VECTOR_PARALLEL = savedParallel;
+    if (savedUnroll === undefined) delete process.env.WIKI_VECTOR_UNROLL;
+    else process.env.WIKI_VECTOR_UNROLL = savedUnroll;
     ab = {
-      unrolled: { p50: Number(p(lat, 0.5).toFixed(1)), p95: Number(p(lat, 0.95).toFixed(1)) },
+      parallel: { p50: Number(p(lat, 0.5).toFixed(1)), p95: Number(p(lat, 0.95).toFixed(1)) },
+      unrolled: { p50: Number(p(unrolledLat, 0.5).toFixed(1)), p95: Number(p(unrolledLat, 0.95).toFixed(1)) },
       exact: { p50: Number(p(exactLat, 0.5).toFixed(1)), p95: Number(p(exactLat, 0.95).toFixed(1)) },
     };
   }
@@ -148,13 +161,29 @@ try {
     }
   ).n;
   let verifyMinOverlap: number | null = null;
+  let verifyExact: boolean | null = null;
   if (process.env.VERIFY === '1') {
     const verifyQueries = [q, randomVec(rng, DIM), randomVec(rng, DIM)];
     verifyMinOverlap = 1;
+    verifyExact = true;
     for (const vq of verifyQueries) {
       const fast = vectorRecall(dir, vq, TOP_K, MODEL);
       const slow = bruteForceRecall(dir, vq, TOP_K, MODEL);
       verifyMinOverlap = Math.min(verifyMinOverlap, overlapRate(fast, slow));
+      if (fast.length !== slow.length) {
+        verifyExact = false;
+        continue;
+      }
+      for (let i = 0; i < fast.length; i++) {
+        if (
+          fast[i].pagePath !== slow[i].pagePath ||
+          fast[i].chunkIndex !== slow[i].chunkIndex ||
+          Math.abs(fast[i].similarity - slow[i].similarity) > 1e-5
+        ) {
+          verifyExact = false;
+          break;
+        }
+      }
     }
   }
   console.log(
@@ -164,6 +193,8 @@ try {
         vectorsRequested: VECTORS,
         vectorsInDb: count,
         model: MODEL,
+        parallel: process.env.WIKI_VECTOR_PARALLEL !== '0',
+        workers: process.env.WIKI_VECTOR_WORKERS || 'auto',
         seedMs: Number(seedMs.toFixed(1)),
         dbMB: Number((dbBytes / 1024 / 1024).toFixed(1)),
         coldMs: Number(coldMs.toFixed(1)),
@@ -181,6 +212,7 @@ try {
         rebuilds: stats.rebuilds,
         oversizeScans: stats.oversizeScans,
         verifyMinOverlap,
+        verifyExact,
         ab,
         rssMB: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(0)),
       },

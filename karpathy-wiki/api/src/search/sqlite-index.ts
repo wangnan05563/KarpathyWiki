@@ -8,7 +8,9 @@
 // 导致构建/测试加载失败；CJS require 由 Node 运行时自行处理，绕开前端工具链解析。
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 // T04458：召回层与 searchPages / searchPagesIndexed 共用同一份取词（裁决：必须共用取词）
 import { toSearchTerms } from '../utils/query-keywords.js';
 
@@ -464,6 +466,7 @@ export function resetVectorCache(): void {
   vectorCacheCounters.rebuilds = 0;
   vectorCacheCounters.oversizeScans = 0;
   vectorCacheCounters.incrementalPages = 0;
+  disposeVectorWorkerPool();
 }
 
 /** 向量缓存观测读数（诊断与性能用例用；不暴露到任何用户界面） */
@@ -613,8 +616,10 @@ function keepTopK(top: VectorCandidate[], cand: VectorCandidate, limit: number):
 function buildMatrix(rows: Iterable<VectorRow>, dim: number): VectorMatrix {
   const list = Array.isArray(rows) ? rows : [...rows];
   const count = list.length;
-  const data = new Float32Array(count * dim);
-  const norms = new Float64Array(count);
+  // T08819：矩阵本体用 SharedArrayBuffer，高维并行打分可零拷贝交给 worker；
+  // 普通 Float32Array 的 API 完全一致，小维度逐条路径不受影响。
+  const data = new Float32Array(new SharedArrayBuffer(count * dim * 4));
+  const norms = new Float64Array(new SharedArrayBuffer(count * 8));
   const pagePaths: string[] = new Array(count);
   const chunkIndexes = new Int32Array(count);
   let filled = 0;
@@ -662,8 +667,8 @@ interface MatrixBuffers {
 
 function allocMatrixBuffers(capacity: number, dim: number): MatrixBuffers {
   return {
-    data: new Float32Array(capacity * dim),
-    norms: new Float64Array(capacity),
+    data: new Float32Array(new SharedArrayBuffer(capacity * dim * 4)),
+    norms: new Float64Array(new SharedArrayBuffer(capacity * 8)),
     pagePaths: new Array<string>(capacity),
     chunkIndexes: new Int32Array(capacity),
   };
@@ -948,9 +953,271 @@ function scoreMatrixUnrolled(m: VectorMatrix, queryVec: Float32Array, limit: num
   }));
 }
 
+/** T08819：高维完整余弦的 worker_threads 并行路径。主线程用 Atomics.wait 同步等结果，
+ *  worker 分片执行与 4 路展开完全相同的点积顺序，各自维护 limit 小顶堆；主线程按分片
+ *  顺序归并，保持「相似度降序、同分先到（行序靠前）」的稳定 top-K 口径。
+ *  这不是近似：每个分片都扫完自己的全部行，合并的是各分片的精确局部队列。 */
+const VECTOR_WORKER_MAX_LIMIT = 64;
+const VECTOR_WORKER_SOURCE = `
+const { parentPort, workerData } = require('node:worker_threads');
+const ctl = new Int32Array(workerData.control);
+const MAX_LIMIT = ${VECTOR_WORKER_MAX_LIMIT};
+const scores = new Float64Array(MAX_LIMIT);
+const idxs = new Int32Array(MAX_LIMIT);
+Atomics.add(ctl, 0, 1);
+Atomics.notify(ctl, 0);
+parentPort.on('message', (job) => {
+  try {
+    const data = new Float32Array(job.data);
+    const norms = new Float64Array(job.norms);
+    const query = new Float32Array(job.query);
+    const outScore = new Float64Array(job.outScore);
+    const outIdx = new Int32Array(job.outIdx);
+    const dim = job.dim;
+    const start = job.start;
+    const end = job.end;
+    const limit = job.limit;
+    const qNorm = job.qNorm;
+    const base = job.slot * MAX_LIMIT;
+    const end4 = dim - (dim % 4);
+    let size = 0;
+    for (let i = start; i < end; i++) {
+      const off = i * dim;
+      let s0 = 0;
+      let s1 = 0;
+      let s2 = 0;
+      let s3 = 0;
+      for (let k = 0; k < end4; k += 4) {
+        s0 += query[k] * data[off + k];
+        s1 += query[k + 1] * data[off + k + 1];
+        s2 += query[k + 2] * data[off + k + 2];
+        s3 += query[k + 3] * data[off + k + 3];
+      }
+      let dot = (s0 + s1) + (s2 + s3);
+      for (let k = end4; k < dim; k++) dot += query[k] * data[off + k];
+      const vn = norms[i];
+      const sim = qNorm > 0 && vn > 0 ? dot / (qNorm * vn) : 0;
+      if (size < limit) {
+        let at = size++;
+        while (at > 0 && scores[at - 1] < sim) {
+          scores[at] = scores[at - 1];
+          idxs[at] = idxs[at - 1];
+          at--;
+        }
+        scores[at] = sim;
+        idxs[at] = i;
+      } else if (sim > scores[limit - 1]) {
+        let at = limit - 1;
+        while (at > 0 && scores[at - 1] < sim) {
+          scores[at] = scores[at - 1];
+          idxs[at] = idxs[at - 1];
+          at--;
+        }
+        scores[at] = sim;
+        idxs[at] = i;
+      }
+    }
+    for (let j = 0; j < limit; j++) {
+      outScore[base + j] = j < size ? scores[j] : -Infinity;
+      outIdx[base + j] = j < size ? idxs[j] : -1;
+    }
+  } catch {
+    Atomics.store(ctl, 2, 1);
+  } finally {
+    Atomics.add(ctl, 1, 1);
+    Atomics.notify(ctl, 1);
+  }
+});
+`;
+
+class VectorWorkerPool {
+  private readonly control: Int32Array;
+  private readonly outScore: Float64Array;
+  private readonly outIdx: Int32Array;
+  private readonly workers: Worker[] = [];
+  private queryBuffer: SharedArrayBuffer | null = null;
+  private readonly size: number;
+  private broken = false;
+
+  constructor(size: number) {
+    this.size = size;
+    // [0] ready, [1] done, [2] error；每个 worker 只写自己的结果槽，主线程不并发读半成品
+    this.control = new Int32Array(new SharedArrayBuffer(16));
+    this.outScore = new Float64Array(new SharedArrayBuffer(size * VECTOR_WORKER_MAX_LIMIT * 8));
+    this.outIdx = new Int32Array(new SharedArrayBuffer(size * VECTOR_WORKER_MAX_LIMIT * 4));
+    try {
+      for (let i = 0; i < size; i++) {
+        const worker = new Worker(VECTOR_WORKER_SOURCE, {
+          eval: true,
+          workerData: { control: this.control.buffer },
+        });
+        // 不阻止进程退出；查询时主线程仍会等它完成
+        worker.unref();
+        worker.on('error', () => {
+          this.broken = true;
+        });
+        this.workers.push(worker);
+      }
+      const deadline = Date.now() + Math.max(5000, Number(process.env.WIKI_VECTOR_WORKER_INIT_TIMEOUT_MS) || 10000);
+      for (;;) {
+        const ready = Atomics.load(this.control, 0);
+        if (ready >= size) break;
+        if (Date.now() >= deadline) throw new Error(`worker 初始化超时（${ready}/${size}）`);
+        Atomics.wait(this.control, 0, ready, 50);
+      }
+    } catch (err) {
+      this.dispose();
+      throw err;
+    }
+  }
+
+  score(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] | null {
+    if (this.broken || limit <= 0 || limit > VECTOR_WORKER_MAX_LIMIT) return null;
+    if (!(m.data.buffer instanceof SharedArrayBuffer) || !(m.norms.buffer instanceof SharedArrayBuffer)) {
+      return null;
+    }
+    const dim = m.dim;
+    if (!this.queryBuffer || this.queryBuffer.byteLength < dim * 4) {
+      this.queryBuffer = new SharedArrayBuffer(dim * 4);
+    }
+    const queryBuffer = this.queryBuffer;
+    const qNorm = vectorQueryNorm(queryVec, dim);
+    new Float32Array(queryBuffer, 0, dim).set(queryVec.subarray(0, dim));
+    Atomics.store(this.control, 1, 0);
+    Atomics.store(this.control, 2, 0);
+    const per = Math.ceil(m.count / this.size);
+    for (let w = 0; w < this.size; w++) {
+      const start = w * per;
+      const end = Math.min(m.count, start + per);
+      try {
+        this.workers[w].postMessage({
+          data: m.data.buffer,
+          norms: m.norms.buffer,
+          query: queryBuffer,
+          outScore: this.outScore.buffer,
+          outIdx: this.outIdx.buffer,
+          dim,
+          start,
+          end,
+          limit,
+          slot: w,
+          qNorm,
+        });
+      } catch {
+        this.broken = true;
+        return null;
+      }
+    }
+    const units = m.count * dim;
+    const timeoutMs = Number(process.env.WIKI_VECTOR_PARALLEL_TIMEOUT_MS) || Math.max(3000, Math.ceil(units / 1_000_000) * 80);
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const done = Atomics.load(this.control, 1);
+      if (done >= this.size) break;
+      if (Date.now() >= deadline) {
+        this.broken = true;
+        return null;
+      }
+      const remaining = Math.max(1, Math.min(50, deadline - Date.now()));
+      const result = Atomics.wait(this.control, 1, done, remaining);
+      if (result === 'not-equal') continue;
+    }
+    if (Atomics.load(this.control, 2) !== 0) {
+      this.broken = true;
+      return null;
+    }
+    const top: VectorCandidate[] = [];
+    for (let w = 0; w < this.size; w++) {
+      for (let j = 0; j < limit; j++) {
+        const at = w * VECTOR_WORKER_MAX_LIMIT + j;
+        const idx = this.outIdx[at];
+        if (idx < 0) continue;
+        keepTopK(
+          top,
+          { pagePath: m.pagePaths[idx], chunkIndex: m.chunkIndexes[idx], similarity: this.outScore[at] },
+          limit,
+        );
+      }
+    }
+    return top;
+  }
+
+  dispose(): void {
+    this.broken = true;
+    for (const worker of this.workers) {
+      worker.terminate().catch(() => {});
+    }
+    this.workers.length = 0;
+  }
+
+  get threadCount(): number {
+    return this.size;
+  }
+}
+
+let vectorWorkerPool: VectorWorkerPool | null | undefined;
+let vectorWorkerRetryAt = 0;
+
+function vectorQueryNorm(queryVec: Float32Array, dim: number): number {
+  let qs = 0;
+  for (let k = 0; k < dim; k++) qs += queryVec[k] * queryVec[k];
+  return Math.sqrt(qs);
+}
+
+/** 默认 4 核 8 线程机器取 6 个 worker（4 物理核 + 超线程留余量）；可用 env 覆盖。
+ *  WIKI_VECTOR_PARALLEL=0 或 WIKI_VECTOR_WORKERS<=1 时退回 4 路单线程。 */
+function vectorParallelEnabled(): boolean {
+  if (process.env.WIKI_VECTOR_PARALLEL === '0') return false;
+  const raw = Number(process.env.WIKI_VECTOR_WORKERS);
+  return !(Number.isFinite(raw) && raw <= 1);
+}
+
+function vectorWorkerCount(): number {
+  const raw = Number(process.env.WIKI_VECTOR_WORKERS);
+  if (Number.isInteger(raw) && raw >= 2) return Math.min(8, raw);
+  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+  return Math.min(6, Math.max(2, Math.floor(cpus * 0.75)));
+}
+
+function getVectorWorkerPool(): VectorWorkerPool | null {
+  if (vectorWorkerPool !== undefined) return vectorWorkerPool;
+  if (Date.now() < vectorWorkerRetryAt) return null;
+  try {
+    vectorWorkerPool = new VectorWorkerPool(vectorWorkerCount());
+    console.log(`[vector-parallel] worker_threads 已启用：${vectorWorkerPool.threadCount} 线程`);
+  } catch (err) {
+    vectorWorkerPool = undefined;
+    const message = err instanceof Error ? err.message : String(err);
+    vectorWorkerRetryAt = Date.now() + 30_000;
+    console.warn(`[vector-parallel] worker_threads 初始化失败，30s 后重试：${message}`);
+  }
+  return vectorWorkerPool ?? null;
+}
+
+function disposeVectorWorkerPool(cooldown = false): void {
+  vectorWorkerPool?.dispose();
+  vectorWorkerPool = undefined;
+  vectorWorkerRetryAt = cooldown ? Date.now() + 30_000 : 0;
+}
+
+function scoreMatrixParallel(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] | null {
+  const pool = getVectorWorkerPool();
+  if (!pool) return null;
+  const result = pool.score(m, queryVec, limit);
+  if (!result) {
+    disposeVectorWorkerPool(true);
+    console.warn('[vector-parallel] 本轮并行打分失败，30s 内回退单线程');
+  }
+  return result;
+}
+
 /** 对已缓存矩阵做全量精确打分（O(count × dim)，无 SQL、无正文） */
 function scoreMatrix(m: VectorMatrix, queryVec: Float32Array, limit: number): VectorCandidate[] {
   if (vectorUnrollEnabled() && m.dim >= VECTOR_UNROLL_MIN_DIM && m.count >= VECTOR_UNROLL_MIN_COUNT) {
+    if (vectorParallelEnabled() && limit <= VECTOR_WORKER_MAX_LIMIT) {
+      const parallel = scoreMatrixParallel(m, queryVec, limit);
+      if (parallel) return parallel;
+    }
     return scoreMatrixUnrolled(m, queryVec, limit);
   }
   const top: VectorCandidate[] = [];

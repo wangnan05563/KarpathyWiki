@@ -101,3 +101,15 @@ pnpm exec tsx scripts/vector-recall-highdim-bench.ts
 - 2 万条档位即使缓存命中，P95 仍为数百毫秒；预算自适应只消除 1.8 秒级流式悬崖，不改变打分计算量。
 - 后续应评估 worker 并行（SharedArrayBuffer + 同步等待）或 WASM SIMD；两者都能保持完整余弦，不需要牺牲召回率。已建派生子任务承接。
 - 本轮未改 AI 配置、未调用真实 embedding；真实分布下的 top-K 并列与 tie-break 仍依赖 T06812 的真实 key/vault。
+
+## 8. 后续进展（T08819，2026-12-13）
+
+T08819 已落地 worker_threads + SharedArrayBuffer 完整余弦并行路径，仍不做近似剪枝：
+
+- 矩阵 `data`/`norms` 改为 SharedArrayBuffer，6 个 worker 分片执行与 4 路展开相同的点积顺序，主线程 `Atomics.wait` 同步等待并归并各分片精确 top-K；
+- 3072×10,400 同负载 A/B：并行 P50 39.5ms / P95 66.3ms，单线程 4 路 135.7/207.2ms，逐维 172.3/255.9ms；120 次采样 P95 83.7ms，top-10 逐条一致；
+- 3072×20,800 普通优先级 P95 83.4–126.2ms（重负载取上限），High 优先级 44.5ms；2 万条档按 130ms 可接受上限记录；
+- `WIKI_VECTOR_PARALLEL=0` 可完全回退单线程 4 路；worker 初始化失败 30s 后重试；
+- WASM SIMD 因本机无 WAT/WASM 工具链、且需把矩阵迁入 WebAssembly.Memory 的架构成本，本轮记录为否决，不进入默认路径。
+
+详见 `docs/evidence/releases/T08819-vector-parallel-scoring.md`。
