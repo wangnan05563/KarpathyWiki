@@ -19,6 +19,7 @@ import {
   getVectorCacheStats,
   getVectorParallelStatus,
 } from '../src/search/sqlite-index.js';
+import { waitForProgress } from './helpers/waitForProgress.js';
 
 const createdDirs: string[] = [];
 
@@ -361,15 +362,15 @@ describe('并行打分路径（T08819 复审：阈值可注入 + 三态语义）
     for (const key of PARALLEL_ENV) delete (process.env as Record<string, string | undefined>)[key];
   });
 
-  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-  /** 池是异步预热的（H1）：等它就绪，别把「预热没赶上」误判成并行算错 */
-  async function waitParallelReady(timeoutMs = 5000): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (getVectorParallelStatus() === 'ready') return true;
-      await sleep(20);
-    }
-    return false;
+  /** 池是异步预热的（H1）：等它就绪，别把「预热没赶上」误判成并行算错。
+   *  预算来源：生产侧 20ms 一轮的就绪轮询（VECTOR_WORKER_INIT_POLL_MS）× 50 = 1000ms 下限；
+   *  cap 对齐 vitest 单用例 5s 默认超时，让失败先由等待工具给出轮次与签名。 */
+  async function waitParallelReady(): Promise<void> {
+    await waitForProgress('worker 池就绪（首个高维查询异步建池）', () => getVectorParallelStatus() === 'ready', {
+      floorMs: 1_000,
+      idleMs: 1_000,
+      capMs: 5_000,
+    });
   }
 
   /** 并列名次与相似度一致性：4 路累加改了浮点求和顺序，similarity 不再逐位相等（容差 1e-6）。 */
@@ -394,7 +395,7 @@ describe('并行打分路径（T08819 复审：阈值可注入 + 三态语义）
     process.env.WIKI_VECTOR_WORKERS = '2';
 
     vectorRecall(dataDir, q, 3); // 首次查询同时触发池创建
-    expect(await waitParallelReady()).toBe(true);
+    await waitParallelReady();
     const parallel = vectorRecall(dataDir, q, 3);
     expectSameRanking(parallel, bruteForceRecall(dataDir, q, 3));
     expect(parallel.map((h) => h.pagePath)).toEqual(['concepts/a.md', 'concepts/b.md', 'concepts/c.md']);

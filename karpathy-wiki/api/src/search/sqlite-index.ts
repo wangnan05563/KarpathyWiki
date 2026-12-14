@@ -1511,11 +1511,15 @@ function recallCandidates(
     return scoreRows(d.prepare(sql).iterate(...params) as unknown as Iterable<VectorRow>, queryVec, limit);
   }
   // 尾部预留容量：装得下就多留 12.5%+64 行，懒索引连续追加时可原地写，避免每轮整块重新分配（H2）
+  // 空库不预留：64 行的最小富余会被记成真实占用，让「空向量表也缓存」的观测口径从 0 变成 1536B
   const capacityLimit = Math.max(estimatedRows, Math.floor((budgetBytes - dir.bytes) / rowBytes));
-  const capacity = Math.min(
-    capacityLimit,
-    Math.max(estimatedRows, Math.ceil(estimatedRows * VECTOR_CAPACITY_HEADROOM) + VECTOR_CAPACITY_MIN_SLACK),
-  );
+  const capacity =
+    estimatedRows === 0
+      ? 0
+      : Math.min(
+          capacityLimit,
+          Math.max(estimatedRows, Math.ceil(estimatedRows * VECTOR_CAPACITY_HEADROOM) + VECTOR_CAPACITY_MIN_SLACK),
+        );
   vectorCacheCounters.rebuilds++;
   const matrix = buildMatrix(d.prepare(sql).all(...params) as unknown as VectorRow[], dim, capacity);
   dir.matrices.set(key, matrix);
