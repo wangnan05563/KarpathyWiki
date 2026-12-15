@@ -1,7 +1,7 @@
 # 四期 UI 审计第三轮：T07569 / T08718 缓存失效回归
 
 - 日期：2026-12-10
-- 环境：隔离副本 `D:\code\kw_ui_fix_20261210`（API 3100 + Vite 5174），样例 vault 仅两页：`entities/mcp.md`（对照页）、`entities/audit-temp.md`（待删除页）
+- 环境：隔离副本 `D:\Code\kw_ui_fix_20261210`（API 3100 + Vite 5174），样例 vault 仅两页：`entities/mcp.md`（对照页）、`entities/audit-temp.md`（待删除页）
 - 被测行为：页面质量清洗「AI 分析 → 批量删除 → 自动刷新」
 
 ## 缺陷链路

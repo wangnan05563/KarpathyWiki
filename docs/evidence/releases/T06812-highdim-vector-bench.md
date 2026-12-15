@@ -15,7 +15,7 @@
 ## 复现命令
 
 ```powershell
-cd D:\code\KarpathyWiki\karpathy-wiki\api
+cd D:\Code\KarpathyWiki\karpathy-wiki\api
 $env:DIM='3072'; $env:VECTORS='10400'; $env:SAMPLES='120'; $env:WARMUP='20'; $env:TOP_K='20'
 pnpm exec tsx scripts/vector-recall-highdim-bench.ts
 ```

@@ -132,7 +132,7 @@ npx vitest run test/publish.test.ts test/publish-routes.test.ts
 ## 6. 复现命令
 
 ```powershell
-cd D:\code\otherProjects\KarpathyWiki\karpathy-wiki\api
+cd D:\Code\otherProjects\KarpathyWiki\karpathy-wiki\api
 npx vitest run test/publish.test.ts test/publish-routes.test.ts
 npx vitest run test/publish-perf.test.ts   # 1000 页；建议关闭实时扫描
 cd ..\frontend

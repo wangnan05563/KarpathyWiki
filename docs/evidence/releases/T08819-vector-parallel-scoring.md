@@ -91,7 +91,7 @@ SEA_WORKER_OK ok 1 512
 ## 8. 验证命令与结果
 
 ```powershell
-cd D:\code\KarpathyWiki\karpathy-wiki\api
+cd D:\Code\KarpathyWiki\karpathy-wiki\api
 
 # 类型与构建
 node ..\node_modules\typescript\bin\tsc --noEmit

@@ -352,7 +352,7 @@ API Key 仅通过环境变量引用（`apiKeyRef` 字段存变量名），不落
 
 ## 11. 内网穿透模块交付清单
 
-> 参考：`D:\code\otherProjects\17_xianyu` 项目内网穿透实现  
+> 参考：`D:\Code\otherProjects\17_xianyu` 项目内网穿透实现  
 > 日期：2026-07-10
 
 ### 11.1 模块概述
@@ -449,7 +449,7 @@ API Key 仅通过环境变量引用（`apiKeyRef` 字段存变量名），不落
 
 ## 12. 系统清理模块交付清单
 
-> 参考：`D:\code\otherProjects\17_xianyu` 项目系统清理模块实现
+> 参考：`D:\Code\otherProjects\17_xianyu` 项目系统清理模块实现
 > 日期：2026-07-10
 
 ### 12.1 模块概述

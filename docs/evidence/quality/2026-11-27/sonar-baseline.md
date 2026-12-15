@@ -1,9 +1,9 @@
 # SonarQube 基线扫描报告（修复前）
 
 - 生成时间：2026-11-27 00:5x（本地 UTC+8）
-- 扫描对象：`D:\code\otherProjects\KarpathyWiki`（monorepo：api / frontend / wiki-harness）
+- 扫描对象：`D:\Code\otherProjects\KarpathyWiki`（monorepo：api / frontend / wiki-harness）
 - SonarQube：Community Build 26.1.0.118079，`http://127.0.0.1:9000`
-- Scanner：`D:\code\sonar\sonar-scanner-8.0.1.6346-windows-x64\bin\sonar-scanner.bat`
+- Scanner：`D:\Code\sonar\sonar-scanner-8.0.1.6346-windows-x64\bin\sonar-scanner.bat`
 - 执行方式：无 MCP 工具可用（tool_search 未命中）→ 降级为 sonar-scanner CLI + Sonar HTTP API 匿名读；分析令牌仅含 provisioning + scan 权限，`/api/issues/*` 写操作 403，故 issue 状态流转在 Web 端完成/由本项目报告披露
 - 质量政策基线：沿用仓库既有 `sonar-project.properties`（历史技术债口径），仅做功能性修正（见修复报告）
 

@@ -43,7 +43,7 @@
 
 ## 复现要点
 
-- T07569 复现：`D:\code\kw_ui_audit3_20261210\probe_T07569.py`；结果见本目录 `T07569-result.json`。关键时序：DELETE 200 → 立即 GET 旧列表 → 约 2 秒后 GET 新列表。
+- T07569 复现：`D:\Code\kw_ui_audit3_20261210\probe_T07569.py`；结果见本目录 `T07569-result.json`。关键时序：DELETE 200 → 立即 GET 旧列表 → 约 2 秒后 GET 新列表。
 - T07656/T07657：`probe_T07656_T07657.py`；结果见 `T07656_T07657-result.json`。
 - T07662/T07663：`probe_T07662_T07663.py`；结果见 `T07662_T07663-result.json`。
-- 上述脚本与临时 vault、浏览器 profile、日志均位于隔离根 `D:\code\kw_ui_audit3_20261210`，任务结束后整体删除，不进入仓库。
+- 上述脚本与临时 vault、浏览器 profile、日志均位于隔离根 `D:\Code\kw_ui_audit3_20261210`，任务结束后整体删除，不进入仓库。

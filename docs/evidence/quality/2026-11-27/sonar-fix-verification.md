@@ -1,7 +1,7 @@
 # SonarQube 修复与验证报告（修复后）
 
 - 生成时间：2026-11-27
-- 对象：`D:\code\otherProjects\KarpathyWiki`（api / frontend / wiki-harness）
+- 对象：`D:\Code\otherProjects\KarpathyWiki`（api / frontend / wiki-harness）
 - SonarQube Community Build 26.1.0.118079，扫描方式：sonar-scanner CLI（MCP 不可用，降级）+ HTTP API 匿名读
 - 口径：目标 `OPEN + CONFIRMED + REOPENED = 0`（不含 TO_REVIEW 安全热点的状态流转，见第 6 节）
 - 原始扫描日志、测试日志、临时脚本和问题导出已清理；文中的日志文件名仅用于标识当时证据，不表示文件仍保留。
