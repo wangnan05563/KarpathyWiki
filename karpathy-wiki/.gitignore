@@ -56,6 +56,12 @@ data/_migrated_local_*/
 data/_vault_backup_*/
 # 技能导入运行时数据（用户上传的 .skill/.md 解压后存储，含外部资源不提交）
 data/skills/
+# 四期发布工作台运行时数据（空间元数据、快照、回执与 token-secret.key，布局见
+# docs/requirements/publishing-3-1-prd.md §10.3；本地生成，不入库）
+data/publish/
+# 投递原件留存（T03611，UploadStore 写入的附件 blob + meta.json，含用户业务材料，
+# 与 conversations 同属敏感运行时数据，不入库）
+data/uploads/
 # 5.1.3 URL 爬取增量状态文件（运行时生成，含站点 URL 与 ETag，不入版本控制）
 data/url-crawl-state.json
 data/url-crawl.log
