@@ -833,18 +833,42 @@ Source: "..\release\app\karpathy-wiki\node_modules\*"; DestDir: "{app}\node_modu
 Source: "..\release\app\karpathy-wiki\llm-presets.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\app\karpathy-wiki\package.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\release\app\karpathy-wiki\.env.example"; DestDir: "{app}"; Flags: ignoreversion
-; 品牌图标：安装到 {app} 供快捷方式 / 卸载项引用（exe 图标另由 build-exe.ps1 用 Windows API 注入，不依赖 rcedit）
+; 品牌图标：安装到 {app} 供托盘 / 卸载项引用（exe 图标另由 build-exe.ps1 用 Windows API 注入，不依赖 rcedit）
 Source: "assets\app.ico"; DestDir: "{app}"; Flags: ignoreversion
+; 升级防旧图标缓存：快捷方式改引用带版本号的图标文件名（app-<版本>.ico）。
+; 0.1.202612202 实测：app.ico 原地覆盖后，资源管理器仍显示旧图标（iconcache 按路径缓存），
+; 改文件名后路径变化，Shell 必然重新加载新图标；app.ico 保留供 KarpathyWikiTray.exe 读取。
+Source: "assets\app.ico"; DestDir: "{app}"; DestName: "app-{#MyAppVersion}.ico"; Flags: ignoreversion
 
 ; ---- 用户数据（config.json / .env / vault / data）不再安装到 {app} ----
 ; 原因：{app} 位于 Program Files，普通用户无写权限且卸载会被清除。
 ; 改为由应用在首次运行时自动创建到 %LOCALAPPDATA%\KarpathyWiki（见 api/src/utils/runtime.ts），
 ; 普通用户可写、不受卸载影响、多用户互不干扰。AI 服务设置持久化于该目录的 config.json。
 [Icons]
-Name: "{group}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; IconFilename: "{app}\app.ico"; IconIndex: 0
-Name: "{commondesktop}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; Tasks: desktopicon; IconFilename: "{app}\app.ico"; IconIndex: 0
+Name: "{group}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; IconFilename: "{app}\app-{#MyAppVersion}.ico"; IconIndex: 0
+Name: "{commondesktop}\Karpathy-Wiki"; Filename: "{app}\KarpathyWikiTray.exe"; Tasks: desktopicon; IconFilename: "{app}\app-{#MyAppVersion}.ico"; IconIndex: 0
 [Run]
 Filename: "{app}\KarpathyWikiTray.exe"; Description: "启动 Karpathy-Wiki"; Flags: nowait postinstall skipifsilent
+[Code]
+// 安装结束主动通知 Shell 刷新快捷方式图标，避免资源管理器沿用升级前的图标缓存。
+// SHCNE_UPDATEITEM = 0x2000，SHCNF_PATHW = 0x5。
+procedure SHChangeNotifyW(nEventId: Integer; uFlags: Integer; dwItem1: string; dwItem2: string);
+  external 'SHChangeNotifyW@shell32.dll stdcall delayload';
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Lnk: string;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Lnk := ExpandConstant('{commondesktop}\Karpathy-Wiki.lnk');
+    if FileExists(Lnk) then
+      SHChangeNotifyW(8192, 5, Lnk, '');
+    Lnk := ExpandConstant('{group}\Karpathy-Wiki.lnk');
+    if FileExists(Lnk) then
+      SHChangeNotifyW(8192, 5, Lnk, '');
+  end;
+end;
 "@
     # Inno Setup 编译器（ISCC）需要 UTF-8 BOM 才能正确解析中文
     [System.IO.File]::WriteAllText($issFile, $issTemplate, (New-Object System.Text.UTF8Encoding($true)))
